@@ -1,5 +1,6 @@
 package org.kson.tooling.instancecontext
 
+import org.kson.ast.AstNode
 import org.kson.parser.Coordinates
 import org.kson.schema.IndexedSchemaDocuments
 import org.kson.schema.SchemaDocument
@@ -7,6 +8,7 @@ import org.kson.tooling.DiagnosticMessage
 import org.kson.tooling.DiagnosticSeverity
 import org.kson.tooling.KsonTooling
 import org.kson.tooling.ToolingDocument
+import org.kson.tooling.navigation.Branch
 import org.kson.tooling.navigation.NavigatedSchema
 import org.kson.value.KsonList
 import org.kson.value.KsonObject
@@ -16,6 +18,7 @@ import org.kson.value.navigation.json_pointer.InvalidJsonPointerException
 import org.kson.value.navigation.json_pointer.JsonPointer
 import org.kson.value.toKsonValueOrNull
 import org.kson.walker.AstNodeWalker
+import org.kson.walker.NodeChildren
 import org.kson.walker.navigateToLocationWithPointer
 
 /**
@@ -119,6 +122,8 @@ private class Report(
         lines += problems()
         lines += ConditionsSection(site, text, branches, conditionals).lines()
         lines += AllowedSection(site, text, branches).lines()
+        lines += schemas()
+        if (site.nodeAt(site.tokens)?.let(::isContainer) == true) lines += rulesBelow()
         if (text.cut) lines.add(3, text.cutNotice())
         return lines
     }
@@ -188,8 +193,108 @@ private class Report(
 
     private fun Coordinates.isBefore(other: Coordinates) = line < other.line || (line == other.line && column < other.column)
 
+    /** Every schema navigation reaches, those that apply now first, each with its declaration and its JSON */
+    private fun schemas(): List<String> {
+        val lines = mutableListOf("## Schemas at this location")
+        if (site.candidates.isEmpty()) lines += "No schema reaches this location."
+        val ordered = site.candidates.sortedBy { schema ->
+            when (site.standing(schema)) {
+                Standing.Applying -> 0
+                is Standing.Candidate -> 1
+                is Standing.NotApplying -> 2
+            }
+        }
+        for (schema in ordered.take(MAX_SCHEMAS)) {
+            val status = when (val standing = site.standing(schema)) {
+                Standing.Applying -> "Applies now" +
+                    if (schema.branchTrail.isEmpty()) "" else schema.branchTrail.joinToString(", ", " (", ")", transform = branches::name)
+                is Standing.Candidate -> "Candidate (${branches.name(standing.step)})"
+                is Standing.NotApplying -> "Not applying (${branches.name(standing.step)}: ${branches.whyNotApplying(standing.step)})"
+            }
+            lines += "$status: ${text.declared(schema.declaration, schema.schema)}" +
+                if (schema.endsAtUnresolvedRef) "; its constraints are unavailable." else ": " + text.excerpt(schema.value, 1200)
+        }
+        if (site.candidates.size > MAX_SCHEMAS) lines += "[${site.candidates.size - MAX_SCHEMAS} more schemas omitted]"
+        return lines
+    }
+
+    /** One line per `if` on a present object or array below the location, in document order */
+    private fun rulesBelow(): List<String> {
+        val (paths, stopped) = containersBelow()
+        val rules = mutableListOf<String>()
+        var omitted = 0
+        for (at in paths) {
+            val found = rulesAt(at, site.candidatesAt(at))
+                .fold(emptyList<ConditionalRule>()) { kept, next -> if (kept.any { it.guard.value === next.guard.value }) kept else kept + next }
+            val listed = found.take(maxOf(0, MAX_RULES_BELOW - rules.size))
+            rules += listed.map { ruleLine(at, it) }
+            omitted += found.size - listed.size
+        }
+        return listOf("## Conditional rules below this location") + rules + listOfNotNull(
+            "[Stopped after visiting $MAX_CONTAINERS_VISITED objects and arrays below this location]".takeIf { stopped },
+            "[$omitted more conditional rules below omitted]".takeIf { omitted > 0 },
+            "None on present paths below this location.".takeIf { rules.isEmpty() && omitted == 0 }
+        )
+    }
+
+    private fun ruleLine(at: List<String>, rule: ConditionalRule): String {
+        val requirements = listOfNotNull(rule.then, rule.otherwise).joinToString("") { branch ->
+            branch.resolved.value.requiredKeys().takeIf { it.isNotEmpty() }
+                ?.let { "; ${branch.keyword} requires " + it.joinToString(", ", transform = JsonText::string) }.orEmpty()
+        }
+        return "- ${text.instance(at)}: if ${text.schemaPointer(rule.guard)} ${ruleState(at, rule)}; " +
+            "guard ${text.excerpt(rule.guard.value, 240)}$requirements."
+    }
+
+    /** Whether [rule], on the value at [at], holds now, with the absent keys that decide it where the editor waits */
+    private fun ruleState(at: List<String>, rule: ConditionalRule): String {
+        val choice = rule.choice
+        if (choice == null || site.standing(rule.owner) is Standing.NotApplying) return "is not evaluated now"
+        val holds = choice.applying == listOf(Branch.Then)
+        return when {
+            choice.keptOpenByEditor -> {
+                val guardTerms = GuardTerms(site, text)
+                val absent = guardTerms.absentDeciding(guardTerms.of(rule.guard.value, at), holds)
+                (if (holds) "holds" else "does not hold") + " now under ${text.validation(rule.owner.schema)}" +
+                    (if (absent.isEmpty()) "" else " while " + guardTerms.absentClause(absent)) +
+                    " (the editor treats then and else as not yet chosen)"
+            }
+            holds -> "holds now"
+            choice.applying == listOf(Branch.Else) -> "does not hold now"
+            else -> "is undetermined now"
+        }
+    }
+
+    /**
+     * The paths of the objects and arrays present below the location, in document order, and whether visiting them
+     * stopped at its bound before all were found
+     */
+    private fun containersBelow(): Pair<List<List<String>>, Boolean> {
+        val found = mutableListOf<List<String>>()
+        val pending = ArrayDeque(listOfNotNull(site.nodeAt(site.tokens)?.let { site.tokens to it }))
+        var visited = 0
+        while (pending.isNotEmpty()) {
+            if (visited == MAX_CONTAINERS_VISITED) return found to true
+            val (at, node) = pending.removeFirst()
+            visited++
+            pending.addAll(0, childrenOf(at, node).filter { (_, child) -> isContainer(child) })
+            if (at.size > site.tokens.size) found += at
+        }
+        return found to false
+    }
+
+    private fun childrenOf(at: List<String>, node: AstNode): List<Pair<List<String>, AstNode>> =
+        when (val children = AstNodeWalker.getChildren(node)) {
+            is NodeChildren.Object -> children.properties.map { at + it.name to it.value }
+            is NodeChildren.Array -> children.elements.mapIndexed { index, child -> at + "$index" to child }
+            NodeChildren.Leaf -> emptyList()
+        }
+
     private companion object {
         const val MAX_APPLYING = 6
         const val MAX_PROBLEMS = 20
+        const val MAX_SCHEMAS = 16
+        const val MAX_RULES_BELOW = 32
+        const val MAX_CONTAINERS_VISITED = 2000
     }
 }

@@ -325,9 +325,10 @@ object KsonTooling {
      *
      * The report gives the schemas that govern the location, the conditional rules there with what decides them now,
      * the keys or values allowed there as JSON insert text, and the diagnostics [validateDocument] gives inside the
-     * nearest object or array, each line written to be read without the schema at hand.  Schemas are found as for hover
-     * and completions.  Whether one applies now follows validation, which decides an `if` that the editor still keeps
-     * open while the document lacks a value its guard tests; the report says so where they differ.  Its text calls the
+     * nearest object or array, each line written to be read without the schema at hand.  It ends with the JSON of those
+     * schemas and with the conditional rules on the paths below the location.  Schemas are found as for hover and
+     * completions.  Whether one applies now follows validation, which decides an `if` that the editor still keeps open
+     * while the document lacks a value its guard tests; the report says so where they differ.  Its text calls the
      * parameters `instance_pointer` and `max_bytes`.
      *
      * @param document The pre-parsed document, which need not have a value at [instancePointer] yet

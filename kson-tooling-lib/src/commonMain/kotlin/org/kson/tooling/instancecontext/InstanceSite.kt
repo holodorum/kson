@@ -65,9 +65,10 @@ internal class InstanceSite(
      */
     fun standing(schema: NavigatedSchema): Standing {
         val ruledOut = schema.branchTrail.firstOrNull { it.branch !in it.choice.applying }
+        val open = schema.branchTrail.firstOrNull { it.choice.applying.size > 1 }
         return when {
             ruledOut != null -> Standing.NotApplying(ruledOut)
-            schema.branchTrail.any { it.choice.applying.size > 1 } -> Standing.Candidate
+            open != null -> Standing.Candidate(open)
             else -> Standing.Applying
         }
     }
@@ -96,8 +97,8 @@ internal fun isContainer(node: AstNode): Boolean = AstNodeWalker.getChildren(nod
 internal sealed interface Standing {
     data object Applying : Standing
 
-    /** Under a branch on its trail that is open among others */
-    data object Candidate : Standing
+    /** Under [step], the first branch on its trail that is open among others */
+    class Candidate(val step: BranchStep) : Standing
 
     /** Under [step], the first branch on its trail that is ruled out */
     class NotApplying(val step: BranchStep) : Standing

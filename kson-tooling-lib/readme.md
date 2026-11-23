@@ -9,6 +9,6 @@ The tooling API provides schema-aware information extraction at any location in 
 - **Schema Information Retrieval** - Extract schema documentation, type information, constraints, and metadata for any position in a document
 - **Completion Suggestions** - Get valid property names, enum values, and type-appropriate suggestions based on the schema
 - **Document Path Navigation** - Navigate through KSON documents using schema-aware path building
-- **Instance Context** - Get one bounded text report of what the schema requires at a location named by a JSON Pointer, which may not exist yet: the schemas that govern it, the conditional rules there and what decides them now, the keys or values allowed as JSON insert text, and the validation problems around it.  It is written for agents editing a document without the schema at hand
+- **Instance Context** - Get one bounded text report of what the schema requires at a location named by a JSON Pointer, which may not exist yet: the schemas that govern it, the conditional rules there and what decides them now, the keys or values allowed as JSON insert text, the validation problems around it, and the conditional rules on the paths below it.  It is written for agents editing a document without the schema at hand
 
 These capabilities can be used to build IDEs, linters, documentation generators, CLI tools, web editors, or any other tooling that needs schema-aware document analysis.

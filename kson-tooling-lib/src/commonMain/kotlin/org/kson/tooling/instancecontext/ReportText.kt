@@ -143,4 +143,14 @@ internal class Branches(
             else -> "ruled out now"
         }
     }
+
+    /** Why [step]'s branch does not apply now */
+    fun whyNotApplying(step: BranchStep): String {
+        val editor = if (step.choice.keptOpenByEditor) "; the editor keeps it open" else ""
+        return when (step.branch) {
+            Branch.Then -> "the guard does not hold$editor"
+            Branch.Else -> "the guard holds$editor"
+            is Branch.Index -> "ruled out by the document"
+        }
+    }
 }
