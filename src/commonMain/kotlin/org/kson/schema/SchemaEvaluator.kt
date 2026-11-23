@@ -55,7 +55,7 @@ internal object SchemaEvaluator {
         is AllOfValidator -> allOf(keyword, instance)
         is AnyOfValidator -> union(exclusive = false, keyword.anyOf, instance)
         is OneOfValidator -> union(exclusive = true, keyword.oneOf, instance)
-        is NotValidator -> Not(evaluate(keyword.notSchema, instance))
+        is NotValidator -> Not(lazy(LazyThreadSafetyMode.NONE) { evaluate(keyword.notSchema, instance) })
         is IfValidator -> conditional(keyword, instance)
         is PropertiesValidator -> properties(keyword, instance)
         is ItemsValidator -> items(keyword, instance)
@@ -72,12 +72,12 @@ internal object SchemaEvaluator {
         AllOf(applicator.allOf.map { evaluate(it, instance) })
 
     private fun union(exclusive: Boolean, branches: List<JsonSchema>, instance: KsonValue) =
-        Union(exclusive, branches.map { evaluate(it, instance) })
+        Union(exclusive, LazyEvaluations(branches.size) { evaluate(branches[it], instance) })
 
     private fun conditional(applicator: IfValidator, instance: KsonValue) = Conditional(
         evaluate(applicator.ifSchema, instance),
-        applicator.thenSchema?.let { evaluate(it, instance) },
-        applicator.elseSchema?.let { evaluate(it, instance) }
+        applicator.thenSchema?.let { then -> lazy(LazyThreadSafetyMode.NONE) { evaluate(then, instance) } },
+        applicator.elseSchema?.let { otherwise -> lazy(LazyThreadSafetyMode.NONE) { evaluate(otherwise, instance) } }
     )
 
     private fun ref(applicator: RefValidator, instance: KsonValue): Ref {
@@ -131,7 +131,7 @@ internal object SchemaEvaluator {
 
     private fun contains(applicator: ContainsValidator, instance: KsonValue): Contains? {
         val list = instance as? KsonList ?: return null
-        return Contains(list.elements.map { evaluate(applicator.containsSchema, it) })
+        return Contains(LazyEvaluations(list.elements.size) { evaluate(applicator.containsSchema, list.elements[it]) })
     }
 
     private fun propertyNames(applicator: PropertyNamesValidator, instance: KsonValue): PropertyNames? {
@@ -172,6 +172,13 @@ internal object SchemaEvaluator {
             }
         }
     }
+}
+
+/** [size] evaluations, each worked out by [evaluateAt] when first read */
+private class LazyEvaluations(override val size: Int, private val evaluateAt: (Int) -> Evaluation) : AbstractList<Evaluation>() {
+    private val evaluations = arrayOfNulls<Evaluation>(size)
+
+    override fun get(index: Int): Evaluation = evaluations[index] ?: evaluateAt(index).also { evaluations[index] = it }
 }
 
 /** What a `false` schema asserts: that no value is valid */

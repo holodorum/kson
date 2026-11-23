@@ -7,9 +7,9 @@ import org.kson.value.KsonObjectProperty
 import org.kson.value.KsonValue
 
 /**
- * The record of [schema] evaluated against [instance]: a [Step] for each of the schema's keywords, in the order
- * validation applies them.  Every subschema that applies is evaluated, whatever the others find, and the record goes
- * on past a `type` the instance fails.
+ * The record of [schema] evaluated against [instance]: a [Step] for each of the schema's keywords that applies to a value
+ * of the instance's type, in the order validation applies them, going on past a `type` the instance fails.  A subschema
+ * that validation may not need, such as an `anyOf` branch after one that passes, is evaluated when first read.
  */
 internal class Evaluation(val schema: JsonSchema, val instance: KsonValue, val steps: List<Step>) {
     // worked out when first read, as validation reads only some of them
@@ -46,7 +46,10 @@ internal class AllOf(val members: List<Evaluation>) : Step {
     override val partialOk: Boolean get() = members.all { it.partialOk }
 }
 
-/** `anyOf`, or `oneOf` if [exclusive]: the evaluation of each of its [branches] that compiles, in declared order */
+/**
+ * `anyOf`, or `oneOf` if [exclusive]: the evaluation of each of its [branches] that compiles, in declared order, worked
+ * out when first read
+ */
 internal class Union(val exclusive: Boolean, val branches: List<Evaluation>) : Step {
     override val valid: Boolean get() = if (exclusive) branches.count { it.valid } == 1 else branches.any { it.valid }
 
@@ -54,8 +57,10 @@ internal class Union(val exclusive: Boolean, val branches: List<Evaluation>) : S
     override val partialOk: Boolean get() = branches.any { it.partialOk }
 }
 
-/** `not`: the evaluation of the subschema the instance must fail, as a finished document */
-internal class Not(val negated: Evaluation) : Step {
+/** `not`: the evaluation of the subschema the instance must fail as a finished document, worked out when first read */
+internal class Not(private val negation: Lazy<Evaluation>) : Step {
+    val negated: Evaluation get() = negation.value
+
     override val valid: Boolean get() = !negated.valid
 
     // a half-typed value that satisfies the subschema may still diverge from it once finished
@@ -63,10 +68,17 @@ internal class Not(val negated: Evaluation) : Step {
 }
 
 /**
- * `if`, `then` and `else`: the evaluation of the [condition], and of whichever of the outcomes [then] and [otherwise]
- * are declared, both evaluated whatever the condition finds
+ * `if`, `then` and `else`: the evaluation of the [condition], and of the outcomes [then] and [otherwise] where they are
+ * declared, each worked out when first read
  */
-internal class Conditional(val condition: Evaluation, val then: Evaluation?, val otherwise: Evaluation?) : Step {
+internal class Conditional(
+    val condition: Evaluation,
+    private val thenOutcome: Lazy<Evaluation>?,
+    private val elseOutcome: Lazy<Evaluation>?
+) : Step {
+    val then: Evaluation? get() = thenOutcome?.value
+    val otherwise: Evaluation? get() = elseOutcome?.value
+
     override val valid: Boolean get() = outcomeIn(ValidationMode.FULL)?.valid ?: true
     override val partialOk: Boolean get() = outcomeIn(ValidationMode.PARTIAL)?.partialOk ?: true
 
@@ -129,7 +141,10 @@ internal class Items(
         get() = rejected.isEmpty() && leading.all { it.partialOk } && additional.all { it.partialOk }
 }
 
-/** `contains`: the evaluation of every item of the list, which must have one that passes as a finished document */
+/**
+ * `contains`: the evaluation of every item of the list, which must have one that passes as a finished document, each
+ * worked out when first read
+ */
 internal class Contains(val items: List<Evaluation>) : Step {
     override val valid: Boolean get() = items.any { it.valid }
 

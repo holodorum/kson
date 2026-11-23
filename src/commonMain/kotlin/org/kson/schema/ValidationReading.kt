@@ -50,11 +50,14 @@ private fun AllOf.report(messageSink: MessageSink, mode: ValidationMode) =
     members.forEach { it.report(messageSink, mode) }
 
 private fun Union.report(messageSink: MessageSink, mode: ValidationMode, instance: KsonValue) {
+    if (!exclusive) {
+        if (branches.none { it.passes(mode) }) reportNoMatch(messageSink, mode, instance)
+        return
+    }
     val matched = branches.filter { it.passes(mode) }
     when {
         matched.isEmpty() -> reportNoMatch(messageSink, mode, instance)
-        // a half-typed document may match several `oneOf` branches until the disambiguating value is typed
-        matched.size > 1 && exclusive && mode == ValidationMode.FULL -> messageSink.error(
+        matched.size > 1 && mode == ValidationMode.FULL -> messageSink.error(
             instance.location.trimToFirstLine(),
             MessageType.SCHEMA_ONE_OF_MULTIPLE_MATCHES.create(
                 matched.joinToString(", ") { it.schema.descriptionWithDefault() }
