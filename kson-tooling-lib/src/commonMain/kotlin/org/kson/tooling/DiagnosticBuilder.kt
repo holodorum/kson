@@ -3,6 +3,7 @@ package org.kson.tooling
 import org.kson.Kson
 import org.kson.Message
 import org.kson.MessageSeverity
+import org.kson.Position
 import org.kson.SchemaResult
 import org.kson.SchemaValidator
 import org.kson.parser.messages.MessageType
@@ -43,27 +44,30 @@ internal object DiagnosticBuilder {
         val message = MessageType.SCHEMA_UNUSABLE.create(
             firstProblem.start.render1Based(),
             firstProblem.message
-        )
+        ).toString()
         return DiagnosticMessage(
-            message = message.toString(),
+            message = message,
             severity = toDiagnosticSeverity(MessageType.SCHEMA_UNUSABLE.severity),
             // anchor the external schema problem to the beginning of this document
-            range = Range(0, 0, 0, 0)
+            range = Range(0, 0, 0, 0),
+            relatedInformation = emptyList(),
+            messageWithRelatedInformation = message
         )
     }
 
     private fun toDiagnosticMessage(logged: Message): DiagnosticMessage {
         return DiagnosticMessage(
-            message = logged.message,
+            message = logged.headline,
             severity = toDiagnosticSeverity(logged.severity),
-            range = Range(
-                logged.start.line,
-                logged.start.column,
-                logged.end.line,
-                logged.end.column
-            )
+            range = toRange(logged.start, logged.end),
+            relatedInformation = logged.relatedInformation.map {
+                DiagnosticRelatedInformation(it.message, toRange(it.start, it.end))
+            },
+            messageWithRelatedInformation = logged.message
         )
     }
+
+    private fun toRange(start: Position, end: Position): Range = Range(start.line, start.column, end.line, end.column)
 
     private fun toDiagnosticSeverity(severity: MessageSeverity): DiagnosticSeverity {
         return when (severity) {

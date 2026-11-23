@@ -47,7 +47,7 @@ export class DiagnosticService {
                 ? DiagnosticSeverity.Error
                 : DiagnosticSeverity.Warning,
             source: this.distributionId,
-            message: msg.message
+            message: msg.messageWithRelatedInformation
         };
     }
 }
