@@ -26,7 +26,8 @@ internal class RefValidator(
 ) : SchemaApplicator {
     private val chainEnd: SchemaNode by lazy { target.indexedDocuments.resolveRefIfPresent(target) }
 
-    private val refParseResult: Pair<JsonSchema?, List<LoggedMessage>> by lazy {
+    /** The schema this `$ref` applies, or null if there is none, and the errors compiling it found */
+    internal val refParseResult: Pair<JsonSchema?, List<LoggedMessage>> by lazy {
         val parseMessageSink = MessageSink()
         // TODO these parsed $ref schemas should be cached for efficiency
         val unresolvedRef = unresolvedRef()

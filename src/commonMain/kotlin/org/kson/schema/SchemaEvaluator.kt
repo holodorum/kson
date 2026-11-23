@@ -62,7 +62,7 @@ internal object SchemaEvaluator {
         is ContainsValidator -> contains(keyword, instance)
         is PropertyNamesValidator -> propertyNames(keyword, instance)
         is DependenciesValidator -> dependencies(keyword, instance)
-        is RefValidator -> Opaque(keyword, instance)
+        is RefValidator -> ref(keyword, instance)
     }
 
     private fun asserted(assertion: SchemaAssertion, instance: KsonValue) =
@@ -79,6 +79,11 @@ internal object SchemaEvaluator {
         applicator.thenSchema?.let { evaluate(it, instance) },
         applicator.elseSchema?.let { evaluate(it, instance) }
     )
+
+    private fun ref(applicator: RefValidator, instance: KsonValue): Ref {
+        val (target, errors) = applicator.refParseResult
+        return if (target != null) Ref(evaluate(target, instance), emptyList()) else Ref(null, errors)
+    }
 
     private fun properties(applicator: PropertiesValidator, instance: KsonValue): Properties? {
         val instanceObject = objectView(instance) ?: return null

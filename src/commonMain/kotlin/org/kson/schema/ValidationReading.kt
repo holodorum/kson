@@ -38,7 +38,7 @@ private fun Step.report(messageSink: MessageSink, mode: ValidationMode, instance
         is Contains -> report(messageSink, mode, instance)
         is PropertyNames -> report(messageSink, mode)
         is Dependencies -> report(messageSink, mode)
-        is Opaque -> applicator.validate(instance, messageSink, SourceContext(mode = mode))
+        is Ref -> report(messageSink, mode)
     }
 }
 
@@ -135,6 +135,10 @@ private fun SchemaDependency.report(messageSink: MessageSink, mode: ValidationMo
             MessageType.SCHEMA_DEPENDENCIES_SCHEMA_ERROR.create(requiredByName, message.message.toString())
         )
     }
+}
+
+private fun Ref.report(messageSink: MessageSink, mode: ValidationMode) {
+    if (target != null) target.report(messageSink, mode) else messageSink.log(unresolved)
 }
 
 private fun MessageSink.log(messages: List<LoggedMessage>) = messages.forEach { error(it.location, it.message) }

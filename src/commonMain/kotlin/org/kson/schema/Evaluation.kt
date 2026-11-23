@@ -1,10 +1,7 @@
 package org.kson.schema
 
 import org.kson.parser.LoggedMessage
-import org.kson.parser.MessageSink
-import org.kson.schema.validators.SchemaApplicator
 import org.kson.schema.validators.SchemaAssertion
-import org.kson.validation.SourceContext
 import org.kson.validation.ValidationMode
 import org.kson.value.KsonObjectProperty
 import org.kson.value.KsonValue
@@ -172,14 +169,11 @@ internal class SchemaDependency(val requiredBy: KsonObjectProperty, val evaluati
     override val partialOk: Boolean get() = evaluation.partialOk
 }
 
-/** An [applicator] whose subschemas aren't recorded, so that validating [instance] with it decides the step */
-internal class Opaque(val applicator: SchemaApplicator, val instance: KsonValue) : Step {
-    override val valid: Boolean by lazy { reportsNothing(ValidationMode.FULL) }
-    override val partialOk: Boolean by lazy { reportsNothing(ValidationMode.PARTIAL) }
-
-    private fun reportsNothing(mode: ValidationMode): Boolean {
-        val messageSink = MessageSink()
-        applicator.validate(instance, messageSink, SourceContext(mode = mode))
-        return !messageSink.hasMessages()
-    }
+/**
+ * `$ref`: the evaluation of the schema it names, or, where it leads to no schema to apply, the reasons in [unresolved],
+ * such as a cycle back to a schema applied to the same value or a target that doesn't compile
+ */
+internal class Ref(val target: Evaluation?, val unresolved: List<LoggedMessage>) : Step {
+    override val valid: Boolean get() = target?.valid ?: unresolved.isEmpty()
+    override val partialOk: Boolean get() = target?.partialOk ?: unresolved.isEmpty()
 }
