@@ -4,14 +4,13 @@ import org.kson.value.KsonValue
 import org.kson.parser.MessageSink
 import org.kson.parser.messages.MessageType.SCHEMA_ANY_OF_VALIDATION_FAILED
 import org.kson.schema.JsonSchema
-import org.kson.schema.JsonSchemaValidator
 import org.kson.validation.SourceContext
 
 /**
  * `anyOf`, validated against the branches that compile.  [declared] holds every branch at its index in the `anyOf`
  * list, with null where a branch doesn't compile.
  */
-internal class AnyOfValidator(internal val declared: List<JsonSchema?>) : JsonSchemaValidator {
+internal class AnyOfValidator(internal val declared: List<JsonSchema?>) : SchemaApplicator {
     /** The branches that compile, in the order they are declared */
     internal val anyOf: List<JsonSchema> = declared.filterNotNull()
 

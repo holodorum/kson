@@ -1,19 +1,23 @@
 package org.kson.schema.validators
 
 import org.kson.value.KsonString
-import org.kson.parser.MessageSink
+import org.kson.parser.LoggedMessage
 import org.kson.parser.messages.MessageType
-import org.kson.schema.JsonStringValidator
-import org.kson.validation.SourceContext
 
 internal class MaxLengthValidator(private val maxLength: Long) : JsonStringValidator() {
-    override fun validateString(node: KsonString, messageSink: MessageSink, sourceContext: SourceContext) {
+    override val whenUnfinished = WhenUnfinished.VERDICT
+
+    override fun stringFailures(node: KsonString): List<LoggedMessage> {
         val actualLength = countCodePoints(node.value)
-        if (actualLength > maxLength) {
-            messageSink.error(
-                node.location,
-                MessageType.SCHEMA_STRING_LENGTH_TOO_LONG.create(maxLength.toString(), actualLength.toString())
+        return if (actualLength > maxLength) {
+            listOf(
+                LoggedMessage(
+                    node.location,
+                    MessageType.SCHEMA_STRING_LENGTH_TOO_LONG.create(maxLength.toString(), actualLength.toString())
+                )
             )
+        } else {
+            emptyList()
         }
     }
 }

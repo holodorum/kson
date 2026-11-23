@@ -1,15 +1,19 @@
 package org.kson.schema
 import org.kson.value.KsonNumber
 import org.kson.value.KsonValue
+import org.kson.parser.LoggedMessage
 import org.kson.parser.MessageSink
 import org.kson.parser.NumberParser
 import org.kson.parser.messages.MessageType
 import org.kson.schema.validators.AllOfValidator
 import org.kson.schema.validators.AnyOfValidator
+import org.kson.schema.validators.CompiledKeyword
 import org.kson.schema.validators.OneOfValidator
 import org.kson.schema.validators.PropertiesValidator
 import org.kson.schema.validators.RefValidator
 import org.kson.schema.validators.RequiredValidator
+import org.kson.schema.validators.SchemaApplicator
+import org.kson.schema.validators.SchemaAssertion
 import org.kson.schema.validators.TypeValidator
 import org.kson.validation.SourceContext
 import org.kson.validation.Validator
@@ -49,7 +53,7 @@ internal class JsonObjectSchema(
     val default: KsonValue?,
 
     private val typeValidator: TypeValidator?,
-    private val schemaValidators: List<JsonSchemaValidator>
+    private val keywords: List<CompiledKeyword>
 ) : JsonSchema {
 
   override fun descriptionWithDefault(): String {
@@ -58,7 +62,7 @@ internal class JsonObjectSchema(
 
   /** A description from the structure of a lone `$ref` or combinator, or `null` when too generic to name. */
   private fun synthesizeDescription(): String? {
-    val sole = schemaValidators.singleOrNull() ?: return null
+    val sole = keywords.singleOrNull() ?: return null
     return when (sole) {
       is RefValidator -> sole.refShortName()
       is OneOfValidator -> combinatorDescription("one of", sole.oneOf)
@@ -78,10 +82,10 @@ internal class JsonObjectSchema(
   private fun branchName(branch: JsonSchema): String? {
     if (branch !is JsonObjectSchema) return null
     branch.title?.let { return it }
-    return (branch.schemaValidators.singleOrNull() as? RefValidator)?.refShortName()
+    return (branch.keywords.singleOrNull() as? RefValidator)?.refShortName()
   }
 
-  private fun refValidator(): RefValidator? = schemaValidators.filterIsInstance<RefValidator>().firstOrNull()
+  private fun refValidator(): RefValidator? = keywords.filterIsInstance<RefValidator>().firstOrNull()
 
   /**
    * This schema plus the target of its `$ref` and each `allOf` member, transitively: all of them
@@ -97,7 +101,7 @@ internal class JsonObjectSchema(
       val schema = pending.removeFirst()
       sources.add(schema)
       (schema.refValidator()?.resolvedSchema() as? JsonObjectSchema)?.let(pending::add)
-      schema.schemaValidators.filterIsInstance<AllOfValidator>()
+      schema.keywords.filterIsInstance<AllOfValidator>()
         .flatMapTo(pending) { it.allOf.filterIsInstance<JsonObjectSchema>() }
     }
     return sources
@@ -133,33 +137,40 @@ internal class JsonObjectSchema(
       (propertySchema as? JsonObjectSchema)?.pinnedValues()?.let { name to it }
     }.toMap()
 
-  /** The values this schema's lone validator restricts its target to, or `null` if it doesn't pin. */
-  internal fun pinnedValues(): Set<KsonValue>? = schemaValidators.singleOrNull()?.pinnedValues()
+  /** The values this schema's lone keyword restricts its target to, or `null` if it doesn't pin. */
+  internal fun pinnedValues(): Set<KsonValue>? = keywords.singleOrNull()?.pinnedValues()
 
   private fun ownRequiredProperties(): Set<String> =
-    schemaValidators.filterIsInstance<RequiredValidator>()
+    keywords.filterIsInstance<RequiredValidator>()
       .firstOrNull()
       ?.required
       ?.mapTo(mutableSetOf()) { it.value } ?: emptySet()
 
   private fun ownPropertySchemas(): Map<String, JsonSchema?> =
-    schemaValidators.filterIsInstance<PropertiesValidator>()
+    keywords.filterIsInstance<PropertiesValidator>()
       .firstOrNull()
       ?.propertySchemas ?: emptyMap()
 
   override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
-    if (typeValidator != null) {
-      if (!typeValidator.validate(ksonValue, messageSink)) {
-        // the wrong type: nothing else can meaningfully be checked
-        return
-      }
+    val typeFailures = typeValidator?.failures(ksonValue).orEmpty()
+    if (typeFailures.isNotEmpty()) {
+      messageSink.log(typeFailures)
+      // the wrong type: nothing else can meaningfully be checked
+      return
     }
 
-    schemaValidators.forEach { validator ->
-      validator.validate(ksonValue, messageSink, sourceContext)
+    keywords.forEach { keyword ->
+      when (keyword) {
+        is SchemaAssertion -> if (keyword.whenUnfinished.reportedIn(sourceContext.mode)) {
+          messageSink.log(keyword.failures(ksonValue))
+        }
+        is SchemaApplicator -> keyword.validate(ksonValue, messageSink, sourceContext)
+      }
     }
   }
 }
+
+private fun MessageSink.log(messages: List<LoggedMessage>) = messages.forEach { error(it.location, it.message) }
 
 /**
  * The most basic valid JsonSchema: `true` accepts all Json, `false` accepts none.

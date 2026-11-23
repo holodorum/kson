@@ -5,7 +5,7 @@ import org.kson.schema.validators.*
 import org.kson.value.*
 
 internal object RefKeyword : SchemaKeyword(setOf($$"$ref")) {
-    override fun compile(context: KeywordContext, subschemas: List<CompilableSubschema>): JsonSchemaValidator? {
+    override fun compile(context: KeywordContext, subschemas: List<CompilableSubschema>): SchemaApplicator? {
         val ref = context.properties.getValue($$"$ref")
         if (ref !is KsonString) {
             context.messageSink.error(ref.location, SCHEMA_STRING_REQUIRED.create($$"$ref"))
@@ -31,7 +31,7 @@ internal class DefinitionsKeyword(private val name: String) : SchemaKeyword(setO
         (schema.propertyLookup[name] as? KsonObject)?.propertyLookup.orEmpty()
             .map { (key, definition) -> DeclaredSubschema(listOf(name, key), definition, Applies.NotApplied) }
 
-    override fun compile(context: KeywordContext, subschemas: List<CompilableSubschema>): JsonSchemaValidator? {
+    override fun compile(context: KeywordContext, subschemas: List<CompilableSubschema>): CompiledKeyword? {
         val definitions = context.properties.getValue(name)
         if (definitions !is KsonObject) {
             context.messageSink.error(definitions.location, SCHEMA_OBJECT_REQUIRED.create(name))
@@ -43,9 +43,9 @@ internal class DefinitionsKeyword(private val name: String) : SchemaKeyword(setO
 
 internal class NumberKeyword(
     private val name: String,
-    private val factory: (Double) -> JsonSchemaValidator
+    private val factory: (Double) -> SchemaAssertion
 ) : SchemaKeyword(setOf(name)) {
-    override fun compile(context: KeywordContext, subschemas: List<CompilableSubschema>): JsonSchemaValidator? {
+    override fun compile(context: KeywordContext, subschemas: List<CompilableSubschema>): SchemaAssertion? {
         val value = context.properties.getValue(name)
         if (value !is KsonNumber) {
             context.messageSink.error(value.location, SCHEMA_NUMBER_REQUIRED.create(name))
@@ -56,14 +56,14 @@ internal class NumberKeyword(
 }
 
 /**
- * A keyword [name] whose value must be an integer (see [asSchemaInteger]), which [factory] turns into a validator.  A
- * number that isn't an integer gives no validator and no error.
+ * A keyword [name] whose value must be an integer (see [asSchemaInteger]), which [factory] turns into an assertion.  A
+ * number that isn't an integer gives no assertion and no error.
  */
 internal class IntegerKeyword(
     private val name: String,
-    private val factory: (Long) -> JsonSchemaValidator
+    private val factory: (Long) -> SchemaAssertion
 ) : SchemaKeyword(setOf(name)) {
-    override fun compile(context: KeywordContext, subschemas: List<CompilableSubschema>): JsonSchemaValidator? {
+    override fun compile(context: KeywordContext, subschemas: List<CompilableSubschema>): SchemaAssertion? {
         val value = context.properties.getValue(name)
         if (value !is KsonNumber) {
             context.messageSink.error(value.location, SCHEMA_INTEGER_REQUIRED.create(name))
@@ -74,7 +74,7 @@ internal class IntegerKeyword(
 }
 
 internal object PatternKeyword : SchemaKeyword(setOf("pattern")) {
-    override fun compile(context: KeywordContext, subschemas: List<CompilableSubschema>): JsonSchemaValidator? {
+    override fun compile(context: KeywordContext, subschemas: List<CompilableSubschema>): SchemaAssertion? {
         val pattern = context.properties.getValue("pattern")
         if (pattern !is KsonString) {
             context.messageSink.error(pattern.location, SCHEMA_STRING_REQUIRED.create("pattern"))
@@ -88,7 +88,7 @@ internal object PatternKeyword : SchemaKeyword(setOf("pattern")) {
 }
 
 internal object EnumKeyword : SchemaKeyword(setOf("enum")) {
-    override fun compile(context: KeywordContext, subschemas: List<CompilableSubschema>): JsonSchemaValidator? {
+    override fun compile(context: KeywordContext, subschemas: List<CompilableSubschema>): SchemaAssertion? {
         val enum = context.properties.getValue("enum")
         if (enum !is KsonList) {
             context.messageSink.error(enum.location, SCHEMA_ARRAY_REQUIRED.create("enum"))
@@ -99,12 +99,12 @@ internal object EnumKeyword : SchemaKeyword(setOf("enum")) {
 }
 
 internal object ConstKeyword : SchemaKeyword(setOf("const")) {
-    override fun compile(context: KeywordContext, subschemas: List<CompilableSubschema>): JsonSchemaValidator =
+    override fun compile(context: KeywordContext, subschemas: List<CompilableSubschema>): SchemaAssertion =
         ConstValidator(context.properties.getValue("const"))
 }
 
 internal object UniqueItemsKeyword : SchemaKeyword(setOf("uniqueItems")) {
-    override fun compile(context: KeywordContext, subschemas: List<CompilableSubschema>): JsonSchemaValidator? {
+    override fun compile(context: KeywordContext, subschemas: List<CompilableSubschema>): SchemaAssertion? {
         val uniqueItems = context.properties.getValue("uniqueItems")
         if (uniqueItems !is KsonBoolean) {
             context.messageSink.error(uniqueItems.location, SCHEMA_BOOLEAN_REQUIRED.create("uniqueItems"))
@@ -115,7 +115,7 @@ internal object UniqueItemsKeyword : SchemaKeyword(setOf("uniqueItems")) {
 }
 
 internal object RequiredKeyword : SchemaKeyword(setOf("required")) {
-    override fun compile(context: KeywordContext, subschemas: List<CompilableSubschema>): JsonSchemaValidator? {
+    override fun compile(context: KeywordContext, subschemas: List<CompilableSubschema>): SchemaAssertion? {
         val required = context.properties.getValue("required")
         if (required !is KsonList) {
             context.messageSink.error(required.location, SCHEMA_ARRAY_REQUIRED.create("required"))
@@ -137,30 +137,30 @@ internal object RequiredKeyword : SchemaKeyword(setOf("required")) {
 internal class SubschemaKeyword(
     private val name: String,
     private val applies: Applies,
-    private val factory: (JsonSchema) -> JsonSchemaValidator
+    private val factory: (JsonSchema) -> SchemaApplicator
 ) : SchemaKeyword(setOf(name)) {
     override fun declaredSubschemas(schema: KsonObject): List<DeclaredSubschema> =
         listOfNotNull(schema.propertyLookup[name]?.let { DeclaredSubschema(listOf(name), it, applies) })
 
-    override fun compile(context: KeywordContext, subschemas: List<CompilableSubschema>): JsonSchemaValidator? =
+    override fun compile(context: KeywordContext, subschemas: List<CompilableSubschema>): SchemaApplicator? =
         subschemas.single().compiled?.let(factory)
 }
 
 /**
  * A keyword [name] whose value is a list of subschemas, such as `allOf`.  [applies] gives the part of the instance
  * that the subschema at each index validates.  [factory] gets the compiled subschemas at their indices in the list,
- * with null where a subschema doesn't compile, and turns them into a validator.
+ * with null where a subschema doesn't compile, and turns them into an applicator.
  */
 internal class SchemaListKeyword(
     private val name: String,
     private val applies: (Int) -> Applies,
-    private val factory: (List<JsonSchema?>) -> JsonSchemaValidator
+    private val factory: (List<JsonSchema?>) -> SchemaApplicator
 ) : SchemaKeyword(setOf(name)) {
     override fun declaredSubschemas(schema: KsonObject): List<DeclaredSubschema> =
         (schema.propertyLookup[name] as? KsonList)?.elements.orEmpty()
             .mapIndexed { index, element -> DeclaredSubschema(listOf(name, "$index"), element, applies(index)) }
 
-    override fun compile(context: KeywordContext, subschemas: List<CompilableSubschema>): JsonSchemaValidator? {
+    override fun compile(context: KeywordContext, subschemas: List<CompilableSubschema>): SchemaApplicator? {
         val value = context.properties.getValue(name)
         if (value !is KsonList) {
             context.messageSink.error(value.location, SCHEMA_ARRAY_REQUIRED.create(name))
@@ -192,7 +192,7 @@ internal object ItemsKeyword : SchemaKeyword(setOf("items", "additionalItems")) 
         return itemSubschemas + listOfNotNull(additionalItems)
     }
 
-    override fun compile(context: KeywordContext, subschemas: List<CompilableSubschema>): JsonSchemaValidator? {
+    override fun compile(context: KeywordContext, subschemas: List<CompilableSubschema>): SchemaApplicator? {
         val items = context.properties["items"] ?: return null
         val additionalItems = subschemas.singleOrNull { it.keyword == "additionalItems" }
         if (items is KsonList) {
@@ -230,7 +230,7 @@ internal object PropertiesKeyword : SchemaKeyword(setOf("properties", "patternPr
         return properties + patternProperties + listOfNotNull(additionalProperties)
     }
 
-    override fun compile(context: KeywordContext, subschemas: List<CompilableSubschema>): JsonSchemaValidator? {
+    override fun compile(context: KeywordContext, subschemas: List<CompilableSubschema>): SchemaApplicator? {
         val propertySchemas = context.properties["properties"]?.let { properties ->
             if (properties is KsonObject) {
                 subschemas.filter { it.keyword == "properties" }
@@ -289,7 +289,7 @@ internal object IfKeyword : SchemaKeyword(setOf("if", "then", "else")) {
         schema.propertyLookup["else"]?.let { DeclaredSubschema(listOf("else"), it, Applies.Else) }
     )
 
-    override fun compile(context: KeywordContext, subschemas: List<CompilableSubschema>): JsonSchemaValidator? {
+    override fun compile(context: KeywordContext, subschemas: List<CompilableSubschema>): SchemaApplicator? {
         val ifSubschema = subschemas.find { it.keyword == "if" } ?: return null
         val ifSchema = ifSubschema.compiled
         val thenSchema = subschemas.find { it.keyword == "then" }?.compiled
@@ -308,7 +308,7 @@ internal object DependenciesKeyword : SchemaKeyword(setOf("dependencies")) {
             .filterValues { it !is KsonList }
             .map { (property, value) -> DeclaredSubschema(listOf("dependencies", property), value, Applies.IfPresent(property)) }
 
-    override fun compile(context: KeywordContext, subschemas: List<CompilableSubschema>): JsonSchemaValidator? {
+    override fun compile(context: KeywordContext, subschemas: List<CompilableSubschema>): SchemaApplicator? {
         val dependencies = context.properties.getValue("dependencies")
         if (dependencies !is KsonObject) {
             context.messageSink.error(dependencies.location, SCHEMA_OBJECT_REQUIRED.create("dependencies"))

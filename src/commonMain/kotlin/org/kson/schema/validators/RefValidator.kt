@@ -23,7 +23,7 @@ internal class RefValidator(
     private val target: SchemaNode,
     private val ref: KsonString,
     private val sameInstanceSchemas: SameInstanceSchemas
-) : JsonSchemaValidator {
+) : SchemaApplicator {
     private val chainEnd: SchemaNode by lazy { target.indexedDocuments.resolveRefIfPresent(target) }
 
     private val refParseResult: Pair<JsonSchema?, List<LoggedMessage>> by lazy {
