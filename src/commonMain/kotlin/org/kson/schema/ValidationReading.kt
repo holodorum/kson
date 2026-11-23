@@ -10,10 +10,7 @@ import org.kson.validation.SourceContext
 import org.kson.validation.ValidationMode
 import org.kson.value.KsonValue
 
-/**
- * Reports to [messageSink] what validating this record's instance in [mode] finds wrong: the messages the validators
- * report, at the same locations and in the same order.
- */
+/** Reports to [messageSink] what validating this record's instance in [mode] finds wrong */
 internal fun Evaluation.report(messageSink: MessageSink, mode: ValidationMode) {
     for (step in steps) {
         step.report(messageSink, mode, instance)

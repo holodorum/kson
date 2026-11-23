@@ -1,6 +1,5 @@
 package org.kson.schema.validators
 
-import org.kson.validation.Validator
 import org.kson.value.KsonValue
 
 // schema todo capture file/location info from schema to link back to schema def?
@@ -18,5 +17,8 @@ internal sealed interface CompiledKeyword {
     fun pinnedValues(): Set<KsonValue>? = null
 }
 
-/** A keyword that applies subschemas to the instance or to its parts, such as `allOf` or `properties` */
-internal sealed interface SchemaApplicator : CompiledKeyword, Validator
+/**
+ * A keyword that applies subschemas to the instance or to its parts, such as `allOf` or `properties`: it holds its
+ * compiled subschemas, and what each applies to
+ */
+internal sealed interface SchemaApplicator : CompiledKeyword

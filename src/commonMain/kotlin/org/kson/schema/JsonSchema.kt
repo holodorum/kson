@@ -1,10 +1,8 @@
 package org.kson.schema
 import org.kson.value.KsonNumber
 import org.kson.value.KsonValue
-import org.kson.parser.LoggedMessage
 import org.kson.parser.MessageSink
 import org.kson.parser.NumberParser
-import org.kson.parser.messages.MessageType
 import org.kson.schema.validators.AllOfValidator
 import org.kson.schema.validators.AnyOfValidator
 import org.kson.schema.validators.CompiledKeyword
@@ -12,8 +10,6 @@ import org.kson.schema.validators.OneOfValidator
 import org.kson.schema.validators.PropertiesValidator
 import org.kson.schema.validators.RefValidator
 import org.kson.schema.validators.RequiredValidator
-import org.kson.schema.validators.SchemaApplicator
-import org.kson.schema.validators.SchemaAssertion
 import org.kson.schema.validators.TypeValidator
 import org.kson.validation.SourceContext
 import org.kson.validation.Validator
@@ -30,7 +26,9 @@ sealed interface JsonSchema: Validator {
    * to something reasonable (if not as helpful) when the schema provides neither a description nor a title
    */
   fun descriptionWithDefault(): String
-  override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext)
+
+  override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) =
+    SchemaEvaluator.evaluate(this, ksonValue).report(messageSink, sourceContext.mode)
 }
 
 internal fun JsonSchema.isValid(
@@ -150,46 +148,13 @@ internal class JsonObjectSchema(
     keywords.filterIsInstance<PropertiesValidator>()
       .firstOrNull()
       ?.propertySchemas ?: emptyMap()
-
-  override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) =
-    ValidationRecorder.observe(this, ksonValue) { validateKeywords(ksonValue, messageSink, sourceContext) }
-
-  private fun validateKeywords(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
-    val typeFailures = typeValidator?.failures(ksonValue).orEmpty()
-    if (typeFailures.isNotEmpty()) {
-      messageSink.log(typeFailures)
-      // the wrong type: nothing else can meaningfully be checked
-      return
-    }
-
-    keywords.forEach { keyword ->
-      when (keyword) {
-        is SchemaAssertion -> if (keyword.whenUnfinished.reportedIn(sourceContext.mode)) {
-          messageSink.log(keyword.failures(ksonValue))
-        }
-        is SchemaApplicator -> keyword.validate(ksonValue, messageSink, sourceContext)
-      }
-    }
-  }
 }
-
-private fun MessageSink.log(messages: List<LoggedMessage>) = messages.forEach { error(it.location, it.message) }
 
 /**
  * The most basic valid JsonSchema: `true` accepts all Json, `false` accepts none.
  */
 internal class JsonBooleanSchema(val valid: Boolean) : JsonSchema {
   override fun descriptionWithDefault() = if (valid) "This schema accepts all JSON as valid" else "This schema rejects all JSON as invalid"
-  override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) =
-    ValidationRecorder.observe(this, ksonValue) { validateValue(ksonValue, messageSink) }
-
-  private fun validateValue(ksonValue: KsonValue, messageSink: MessageSink) {
-    if (valid) {
-      return
-    } else {
-      messageSink.error(ksonValue.location, MessageType.SCHEMA_FALSE_SCHEMA_ERROR.create())
-    }
-  }
 }
 
 /** The integer [ksonNumber] denotes, or `null`: JSON Schema counts a decimal like `1.0` as an integer. */

@@ -3,7 +3,6 @@ package org.kson.schema
 import org.kson.KsonCore
 import org.kson.parser.LoggedMessage
 import org.kson.parser.MessageSink
-import org.kson.validation.ValidationMode
 import org.kson.value.KsonValue
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -36,7 +35,7 @@ class SchemaValidationTimingTest {
     private fun chain(depth: Int): KsonValue = value((1..depth).fold("{}") { inner, _ -> """{ "child": $inner }""" })
 
     private fun validate(schema: JsonSchema, document: KsonValue): List<LoggedMessage> =
-        MessageSink().also { SchemaEvaluator.evaluate(schema, document).report(it, ValidationMode.FULL) }.loggedMessages()
+        MessageSink().also { schema.validate(document, it) }.loggedMessages()
 
     /** The quickest of five times to validate a chain [depth] deep twenty times, once warmed up */
     private fun timeToValidate(schema: JsonSchema, depth: Int): Duration {
