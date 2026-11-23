@@ -1,5 +1,6 @@
 package org.kson.schema
 
+import org.kson.parser.Location
 import org.kson.value.KsonObject
 import org.kson.value.KsonValue
 
@@ -14,25 +15,33 @@ internal sealed interface Pins {
      */
     class None(val rejected: Map<String, Set<KsonValue>>) : Pins
 
-    /** The [branches] the pins pick. */
-    class Pinned(val branches: List<Int>) : Pins
+    /** The [branches] the pins pick.  [others] are the other branches that no pin contradicts. */
+    class Pinned(val branches: List<Int>, val others: List<Int>) : Pins
 
-    /** The pins pick no branch.  [branches] are those they don't rule out. */
-    class Candidates(val branches: List<Int>) : Pins
+    /** The pins pick no branch.  [branches] are those they don't rule out, and [ruledOut] are those they do. */
+    class Candidates(val branches: List<Int>, val ruledOut: List<Int>) : Pins
 
     companion object {
-        /** What the pins in [value] decide among [branches].  Every pin counts. */
-        fun ofAll(branches: List<JsonSchema?>, value: KsonValue): Pins =
-            narrow(branches, value, onlyDiscriminators = false)
+        /**
+         * What the pins in [value] decide among [branches].  Every pin counts.  A property whose value lies inside
+         * one of [authoring], the locations of half-typed values, is read as absent.
+         */
+        fun ofAll(branches: List<JsonSchema?>, value: KsonValue, authoring: List<Location> = emptyList()): Pins =
+            narrow(branches, value, onlyDiscriminators = false, authoring)
 
         /** What the pins in [value] decide among [branches].  Only [discriminators] count. */
         fun ofDiscriminators(branches: List<JsonSchema?>, value: KsonValue): Pins =
-            narrow(branches, value, onlyDiscriminators = true)
+            narrow(branches, value, onlyDiscriminators = true, authoring = emptyList())
 
-        private fun narrow(branches: List<JsonSchema?>, value: KsonValue, onlyDiscriminators: Boolean): Pins {
-            val document = (value as? KsonObject)?.propertyLookup
+        private fun narrow(
+            branches: List<JsonSchema?>,
+            value: KsonValue,
+            onlyDiscriminators: Boolean,
+            authoring: List<Location>
+        ): Pins {
+            val document = (value as? KsonObject)?.propertyLookup?.withoutValuesIn(authoring)
             if (document == null || branches.isEmpty()) {
-                return Pins.Candidates(branches.indices.toList())
+                return Pins.Candidates(branches.indices.toList(), ruledOut = emptyList())
             }
             val allPinsByBranch = branches.map { (it as? JsonObjectSchema)?.pinnedProperties(document.keys).orEmpty() }
             val pinsByBranch = if (onlyDiscriminators) discriminators(branches, allPinsByBranch) else allPinsByBranch
@@ -56,11 +65,14 @@ internal sealed interface Pins {
                 pinsByBranch[branch].keys.any { property -> survivors.count { property in pinsByBranch[it] } == 1 }
             }
             return if (chosen.isNotEmpty()) {
-                Pins.Pinned(chosen)
+                Pins.Pinned(chosen, others = survivors - chosen.toSet())
             } else {
-                Pins.Candidates(survivors)
+                Pins.Candidates(survivors, ruledOut = branches.indices - survivors.toSet())
             }
         }
+
+        private fun Map<String, KsonValue>.withoutValuesIn(authoring: List<Location>): Map<String, KsonValue> =
+            if (authoring.isEmpty()) this else filterValues { value -> authoring.none { value.location in it } }
 
         /** Keeps the pins that choose a branch: a property several branches pin, or one its branch requires. */
         private fun discriminators(
