@@ -37,6 +37,9 @@ import org.kson.value.KsonValue
  *   read them.
  */
 internal class SchemaEvaluator(val authoring: List<AuthoringRegion> = emptyList()) {
+    /** The decisions about `$ref` targets read so far, created when first needed as validation reads none */
+    private var targetDecisions: HashMap<TargetQuestion, Decision>? = null
+
     /** The record of [schema] evaluated against [instance] */
     fun evaluate(schema: JsonSchema, instance: KsonValue): Evaluation = when (schema) {
         is JsonBooleanSchema -> Evaluation(
@@ -53,6 +56,18 @@ internal class SchemaEvaluator(val authoring: List<AuthoringRegion> = emptyList(
 
     /** Whether one of [authoring] lies inside [value], so that typing can still change [value] */
     fun holdsTyped(value: KsonValue): Boolean = authoring.any { it.mayChange(value.location) }
+
+    /**
+     * What [target], the evaluation of the [schema] a `$ref` applies, decides as [question] asks.  Each `$ref` compiles
+     * its own copy of the schema it names, so where several apply one schema to the same instance, as the branches of a
+     * recursive union do, the record holds an evaluation of each copy.  This decides the schema about that instance
+     * once, from the copy read first, which keeps deciding about a recursive document in proportion to its size.
+     */
+    fun targetDecision(schema: KsonValue, target: Evaluation, question: Question): Decision {
+        // the copies differ only where each cuts a `$ref` cycle through the schema, which is reported as an error
+        val decisions = targetDecisions ?: HashMap<TargetQuestion, Decision>().also { targetDecisions = it }
+        return decisions.getOrPut(TargetQuestion(schema, target.instance, question)) { target.decision(question) }
+    }
 
     private fun steps(schema: JsonObjectSchema, instance: KsonValue): List<Step> {
         val steps = ArrayList<Step>(schema.keywords.size + 1)
@@ -99,7 +114,11 @@ internal class SchemaEvaluator(val authoring: List<AuthoringRegion> = emptyList(
 
     private fun ref(applicator: RefValidator, instance: KsonValue): Ref {
         val (target, errors) = applicator.refParseResult
-        return if (target != null) Ref(evaluate(target, instance), emptyList()) else Ref(null, errors)
+        return if (target != null) {
+            Ref(applicator, evaluate(target, instance), emptyList())
+        } else {
+            Ref(applicator, null, errors)
+        }
     }
 
     private fun properties(applicator: PropertiesValidator, instance: KsonValue): Properties? {
@@ -199,6 +218,16 @@ internal class SchemaEvaluator(val authoring: List<AuthoringRegion> = emptyList(
             }
         }
     }
+}
+
+/** [question] asked of [schema] applied to [instance], each value compared by identity */
+private class TargetQuestion(val schema: KsonValue, val instance: KsonValue, val question: Question) {
+    override fun equals(other: Any?): Boolean =
+        other is TargetQuestion && other.schema === schema && other.instance === instance && other.question == question
+
+    // hashing a value hashes everything in it, so hash where the values are instead
+    override fun hashCode(): Int =
+        (schema.location.hashCode() * 31 + instance.location.hashCode()) * 31 + question.hashCode()
 }
 
 /** [size] evaluations, each worked out by [evaluateAt] when first read */

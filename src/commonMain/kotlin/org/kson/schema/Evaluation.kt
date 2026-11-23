@@ -1,6 +1,7 @@
 package org.kson.schema
 
 import org.kson.parser.LoggedMessage
+import org.kson.schema.validators.RefValidator
 import org.kson.schema.validators.SchemaAssertion
 import org.kson.schema.validators.WhenUnfinished
 import org.kson.schema.validators.areItemsUnique
@@ -461,11 +462,17 @@ internal class SchemaDependency(val requiredBy: KsonObjectProperty, val evaluati
  * `$ref`: the evaluation of the schema it names, or, where it leads to no schema to apply, the reasons in [unresolved],
  * such as a cycle back to a schema applied to the same value or a target that doesn't compile
  */
-internal class Ref(val target: Evaluation?, val unresolved: List<LoggedMessage>) : Step {
+internal class Ref(
+    private val applicator: RefValidator,
+    val target: Evaluation?,
+    val unresolved: List<LoggedMessage>
+) : Step {
     override val valid: Boolean get() = target?.valid ?: unresolved.isEmpty()
     override val partialOk: Boolean get() = target?.partialOk ?: unresolved.isEmpty()
 
-    // without a schema to apply there is nothing to decide by, so a cycle or a missing target rules nothing out
-    override fun decision(question: Question, evaluation: Evaluation): Decision =
-        target?.decision(question) ?: Decision.UNDECIDED
+    override fun decision(question: Question, evaluation: Evaluation): Decision {
+        // without a schema to apply there is nothing to decide by, so a cycle or a missing target rules nothing out
+        val target = target ?: return Decision.UNDECIDED
+        return evaluation.evaluator.targetDecision(applicator.appliedSchema, target, question)
+    }
 }
