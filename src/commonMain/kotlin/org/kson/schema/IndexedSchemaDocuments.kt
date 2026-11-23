@@ -16,6 +16,35 @@ import org.kson.value.KsonValue
 data class SchemaDocument(val value: KsonValue, val retrievalUri: UriReference? = null)
 
 /**
+ * The location of a value: the [document] it is in, and the JSON Pointer tokens [path] from that document's root.  A
+ * place below another keeps a link to it rather than a copy of its tokens, so that a subschema's place is cheap to
+ * create.
+ */
+internal class Place private constructor(
+    val document: SchemaDocument,
+    private val above: Place?,
+    private val tokens: List<String>
+) {
+    constructor(document: SchemaDocument, path: List<String>) : this(document, null, path)
+
+    val path: List<String> get() = above?.path.orEmpty() + tokens
+
+    fun below(tokens: List<String>) = Place(document, this, tokens)
+
+    /** Returns the value at this place, or null if there is none */
+    fun value(): KsonValue? {
+        val start = if (above == null) document.value else above.value() ?: return null
+        return start.valueAt(tokens)
+    }
+
+    // documents are told apart by identity, as comparing two documents compares their whole values
+    override fun equals(other: Any?): Boolean = other is Place && document === other.document &&
+        if (above === other.above) tokens == other.tokens else path == other.path
+
+    override fun hashCode(): Int = tokens.fold(above?.hashCode() ?: 1) { hash, token -> 31 * hash + token.hashCode() }
+}
+
+/**
  * Indexes the schemas in [root] and [additionalDocuments] by retrieval URI and `$id`, to resolve `$ref`s among them.
  * It fetches no documents: [missingDocumentUris] lists those still needed.
  *
@@ -39,14 +68,6 @@ class IndexedSchemaDocuments internal constructor(
     /** A `$ref`'s value and the base URI it resolves against */
     private data class Reference(val ref: String, val baseUri: UriReference) {
         val uri: UriReference = baseUri.resolve(ref)
-    }
-
-    /**
-     * The location of a value: the index of its document in [documents], and the JSON Pointer tokens from that
-     * document's root to the value
-     */
-    private data class Place(val document: Int, val path: List<String>) {
-        fun below(tokens: List<String>) = Place(document, path + tokens)
     }
 
     /**
@@ -81,9 +102,16 @@ class IndexedSchemaDocuments internal constructor(
             pointerTarget(reference.uri.withoutFragment(), pointer)?.takeIf { it !in schemasByPlace }
         }
 
-        /** The innermost indexed schema enclosing [place] */
-        fun enclosingSchemaOf(place: Place): SchemaNode = (place.path.size - 1 downTo 0).firstNotNullOf { length ->
-            schemasByPlace[Place(place.document, place.path.subList(0, length))]
+        /**
+         * Returns a node for the value at [place], which is not indexed.  The value inherits its base URI from the
+         * innermost indexed schema enclosing it.
+         */
+        fun unindexedSchemaAt(place: Place): SchemaNode {
+            val path = place.path
+            val enclosing = (path.size - 1 downTo 0).firstNotNullOf { length ->
+                schemasByPlace[Place(place.document, path.subList(0, length))]
+            }
+            return enclosing.enter(path.drop(enclosing.place.path.size), checkNotNull(place.value()))
         }
 
         private fun placeIdentifiedBy(uri: UriReference): Place? = placesByUri[uri.withoutEmptyFragment()]
@@ -91,15 +119,10 @@ class IndexedSchemaDocuments internal constructor(
         /** The place [pointer] names within the schema [resourceUri] identifies, or null if no value is there */
         private fun pointerTarget(resourceUri: UriReference, pointer: JsonPointer): Place? {
             val place = placesByUri[resourceUri]?.below(pointer.tokens) ?: return null
-            return place.takeIf { valueAt(it) != null }
+            return place.takeIf { it.value() != null }
         }
 
-        private fun schemaAt(place: Place): SchemaNode {
-            schemasByPlace[place]?.let { return it }
-
-            // a value that is not indexed gets its base URI from the schemas enclosing it
-            return enclosingSchemaOf(place).enter(checkNotNull(valueAt(place)))
-        }
+        private fun schemaAt(place: Place): SchemaNode = schemasByPlace[place] ?: unindexedSchemaAt(place)
     }
 
     /** The meta-schemas, the root and the additional documents */
@@ -201,9 +224,7 @@ class IndexedSchemaDocuments internal constructor(
         private val identifiedSinceCheck = mutableSetOf<UriReference>()
 
         init {
-            documents.forEachIndexed { document, schemaDocument ->
-                addSchema(documentSchema(schemaDocument), Place(document, emptyList()), isDocumentRoot = true)
-            }
+            documents.forEach { addSchema(documentSchema(it), isDocumentRoot = true) }
             addReferencedValues(referencedPlaces)
         }
 
@@ -224,27 +245,27 @@ class IndexedSchemaDocuments internal constructor(
         fun addReferencedValues(referencedPlaces: List<Place>) {
             for (place in referencedPlaces.sortedBy { it.path.size }) {
                 if (place in schemasByPlace) continue
-                addSchema(index.enclosingSchemaOf(place).enter(checkNotNull(valueAt(place))), place)
+                addSchema(index.unindexedSchemaAt(place))
             }
         }
 
         /**
-         * Adds [schema] at [place], along with its subschemas, and records their `$ref`s.  [schema] is keyed by its
+         * Adds [schema] at its place, along with its subschemas, and records their `$ref`s.  [schema] is keyed by its
          * `$id`, and by the base URI it inherits if [isDocumentRoot].
          */
-        private fun addSchema(schema: SchemaNode, place: Place, isDocumentRoot: Boolean = false) {
+        private fun addSchema(schema: SchemaNode, isDocumentRoot: Boolean = false) {
             val keywords = keywordsOf(schema.value, schema.draft)
             val id = keywords[$$"$id"] as? KsonString
             val ref = keywords[$$"$ref"] as? KsonString
 
-            schemasByPlace[place] = schema
-            if (isDocumentRoot) identify(schema.baseUri, place)
-            if (id != null) identify(schema.innerBaseUri, place)
+            schemasByPlace[schema.place] = schema
+            if (isDocumentRoot) identify(schema.baseUri, schema.place)
+            if (id != null) identify(schema.innerBaseUri, schema.place)
             if (ref != null) references.add(Reference(ref.value, schema.innerBaseUri))
             val schemaObject = schema.value as? KsonObject
             if (schemaObject == null || hasHidingRef(schemaObject, schema.draft)) return
             schema.draft.keywords.flatMap { it.declaredSubschemas(schemaObject) }.forEach { declared ->
-                addSchema(schema.enter(declared.value), place.below(declared.path))
+                addSchema(schema.enter(declared))
             }
         }
 
@@ -254,8 +275,10 @@ class IndexedSchemaDocuments internal constructor(
         }
     }
 
-    private fun documentSchema(document: SchemaDocument): SchemaNode =
-        SchemaNode(document.value, document.initialBaseUri, document.declaredDraft() ?: rootDraft, this)
+    private fun documentSchema(document: SchemaDocument): SchemaNode {
+        val draft = document.declaredDraft() ?: rootDraft
+        return SchemaNode(document.value, document.initialBaseUri, draft, this, Place(document, emptyList()))
+    }
 
     /** The draft among the [drafts] whose meta-schema this document's `$schema` names, if any */
     private fun SchemaDocument.declaredDraft(): SchemaDraft? {
@@ -263,16 +286,15 @@ class IndexedSchemaDocuments internal constructor(
         val metaSchemaUri = UriReference.parse(schemaUri.value).withoutEmptyFragment()
         return drafts.find { it.metaSchemaUri == metaSchemaUri }
     }
+}
 
-    /** Returns the value at [place], or null if there is none. */
-    private fun valueAt(place: Place): KsonValue? =
-        place.path.fold<String, KsonValue?>(documents[place.document].value) { value, token ->
-            when (value) {
-                is KsonObject -> value.propertyLookup[token]
-                is KsonList -> JsonPointer.arrayIndex(token)?.let { value.elements.getOrNull(it) }
-                else -> null
-            }
-        }
+/** Returns the value at the JSON Pointer tokens [path] inside this value, or null if there is none */
+internal fun KsonValue.valueAt(path: List<String>): KsonValue? = path.fold<String, KsonValue?>(this) { value, token ->
+    when (value) {
+        is KsonObject -> value.propertyLookup[token]
+        is KsonList -> JsonPointer.arrayIndex(token)?.let { value.elements.getOrNull(it) }
+        else -> null
+    }
 }
 
 /** The base URI this document's root `$id` resolves against: its retrieval URI without a fragment, or else empty */

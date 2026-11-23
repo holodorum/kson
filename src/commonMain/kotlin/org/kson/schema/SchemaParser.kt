@@ -86,7 +86,7 @@ internal object SchemaParser {
             val propertyName = (declared.applies as? Applies.Property)?.name
             val sameInstanceSchemas = context.sameInstanceSchemas.into(declared.applies)
             CompilableSubschema(declared) {
-                parseSchemaElement(schema.enter(declared.value), context.messageSink, propertyName, sameInstanceSchemas)
+                parseSchemaElement(schema.enter(declared), context.messageSink, propertyName, sameInstanceSchemas)
             }
         }
         return keyword.compile(context, compilableSubschemas)
