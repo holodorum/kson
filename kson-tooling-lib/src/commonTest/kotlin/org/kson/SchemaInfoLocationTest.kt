@@ -27,6 +27,8 @@ class SchemaInfoLocationTest {
         return KsonTooling.getSchemaInfoAtLocation(KsonTooling.parse(document), KsonTooling.parse(schema), line, column)
     }
 
+    private fun separated(vararg blocks: String): String = blocks.joinToString("\n\n---\n\n")
+
     @Test
     fun testGetSchemaInfoAtLocation_simpleStringProperty() {
         val schema = """
@@ -526,20 +528,332 @@ class SchemaInfoLocationTest {
         """.trimIndent()
 
         // Both anyOf branches accept strings, so both should be valid
-        val hoverInfo = getInfoAtCaret(schema, """
-            value: <caret>TEST
-        """.trimIndent())
+        assertEquals(
+            separated(
+                "Object description\n\n",
+                "**Option 1**\n\nString value representation\n\n*Type:* `string`\n\n*Min length:* 1\n\n",
+                "**Option 2**\n\nString value with pattern\n\n*Type:* `string`\n\n*Pattern:* `^[A-Z]+`\n\n"
+            ),
+            getInfoAtCaret(schema, "value: <caret>TEST")
+        )
+    }
 
-        assertNotNull(hoverInfo, "Expected hover info for value field")
+    @Test
+    fun testGetSchemaInfoAtLocation_openBranchesHeadedByTheirTitles() {
+        assertEquals(
+            separated("**Circle**\n\ncircle kind\n\n", "**Square**\n\nsquare kind\n\n", "**Tri**\n\ntri kind\n\n"),
+            getInfoAtCaret(ShapeSchemas.union, "shape: { kind: <caret> }")
+        )
+    }
 
-        assertTrue(hoverInfo.contains("Object description"), "Expected object description. Got: $hoverInfo")
+    @Test
+    fun testGetSchemaInfoAtLocation_untitledOpenBranchHeadedByItsPosition() {
+        val schema = """
+            {
+              type: object
+              properties: {
+                value: {
+                  anyOf: [
+                    { type: string, description: 'Some text' }
+                    { type: number, description: 'A count' }
+                    { type: number, description: 'A small count', maximum: 10 }
+                  ]
+                }
+              }
+            }
+        """.trimIndent()
 
-        // Should contain info from both branches, separated
-        assertTrue(hoverInfo.contains("String value representation"), "Expected first branch description. Got: $hoverInfo")
-        assertTrue(hoverInfo.contains("String value with pattern"), "Expected second branch description. Got: $hoverInfo")
+        // The number rules out the first branch, yet the others keep their places in the list
+        assertEquals(
+            separated(
+                "**Option 2**\n\nA count\n\n*Type:* `number`\n\n",
+                "**Option 3**\n\nA small count\n\n*Type:* `number`\n\n*Maximum:* 10\n\n"
+            ),
+            getInfoAtCaret(schema, "value: <caret>5")
+        )
+    }
 
-        // Should have separator between the two
-        assertTrue(hoverInfo.contains("---"), "Expected separator between branches. Got: $hoverInfo")
+    @Test
+    fun testGetSchemaInfoAtLocation_singleOpenBranchIsNotHeaded() {
+        assertEquals("circle kind\n\n", getInfoAtCaret(ShapeSchemas.union, "shape: { kind: <caret>circle }"))
+    }
+
+    @Test
+    fun testGetSchemaInfoAtLocation_openBranchesAreNotHeadedWhenOnlyOneDescribesTheValue() {
+        val schema = """
+            {
+              type: object
+              properties: {
+                shape: {
+                  oneOf: [
+                    { title: Circle, properties: { kind: { const: circle }, radius: { type: number, description: 'Radius in mm' } } }
+                    { title: Square, properties: { kind: { const: square }, side: { type: number, description: 'Side in mm' } } }
+                  ]
+                }
+              }
+            }
+        """.trimIndent()
+
+        assertEquals("Radius in mm\n\n*Type:* `number`\n\n", getInfoAtCaret(schema, "shape: { radius: <caret>3 }"))
+    }
+
+    @Test
+    fun testGetSchemaInfoAtLocation_openBranchesOwnTitlesAreNotRepeated() {
+        assertEquals(
+            separated(
+                "**Circle**\n\nround\n\n*Type:* `object`\n\n",
+                "**Square**\n\nboxy\n\n*Type:* `object`\n\n",
+                "**Tri**\n\npointy\n\n*Type:* `object`\n\n"
+            ),
+            getInfoAtCaret(ShapeSchemas.union, "sh<caret>ape: {}")
+        )
+    }
+
+    @Test
+    fun testGetSchemaInfoAtLocation_infoOutsideOpenBranchesComesFirst() {
+        val schema = """
+            {
+              type: object
+              properties: {
+                value: {
+                  anyOf: [
+                    { type: string, description: 'Some text' }
+                    { type: string, description: 'A code', pattern: '^[A-Z]+' }
+                  ]
+                  allOf: [ { description: 'Whichever branch the value takes' } ]
+                }
+              }
+            }
+        """.trimIndent()
+
+        // Navigation meets the allOf after the anyOf, yet its text leads
+        assertEquals(
+            separated(
+                "Whichever branch the value takes\n\n",
+                "**Option 1**\n\nSome text\n\n*Type:* `string`\n\n",
+                "**Option 2**\n\nA code\n\n*Type:* `string`\n\n*Pattern:* `^[A-Z]+`\n\n"
+            ),
+            getInfoAtCaret(schema, "value: <caret>ABC")
+        )
+    }
+
+    @Test
+    fun testGetSchemaInfoAtLocation_branchesDescribingTheValueAlikeAreNotHeaded() {
+        val schema = $$"""
+            {
+              type: object
+              properties: {
+                shape: {
+                  oneOf: [
+                    { title: Circle, properties: { kind: { const: circle }, name: { '$ref': '#/$defs/name' } } }
+                    { title: Square, properties: { kind: { const: square }, name: { '$ref': '#/$defs/name' } } }
+                  ]
+                }
+              }
+              '$defs': { name: { type: string, description: 'Display name' } }
+            }
+        """.trimIndent()
+
+        assertEquals("Display name\n\n*Type:* `string`\n\n", getInfoAtCaret(schema, "shape: { name: <caret>foo }"))
+    }
+
+    @Test
+    fun testGetSchemaInfoAtLocation_choiceBelowOneNotSplittingTheValueIsHeaded() {
+        val schema = """
+            {
+              type: object
+              properties: {
+                shape: {
+                  oneOf: [
+                    {
+                      title: Circle
+                      properties: {
+                        kind: { const: circle }
+                        radius: { anyOf: [ { type: number, description: 'In mm' }, { type: number, description: 'In inches' } ] }
+                      }
+                    }
+                    { title: Square, properties: { kind: { const: square }, side: { type: number } } }
+                  ]
+                }
+              }
+            }
+        """.trimIndent()
+
+        // The units split `radius` whether or not `kind` rules the square out
+        val headedByUnit = separated("**Option 1**\n\nIn mm\n\n*Type:* `number`\n\n", "**Option 2**\n\nIn inches\n\n*Type:* `number`\n\n")
+        assertEquals(headedByUnit, getInfoAtCaret(schema, "shape: { radius: <caret>3 }"))
+        assertEquals(headedByUnit, getInfoAtCaret(schema, "shape: { kind: circle, radius: <caret>3 }"))
+    }
+
+    @Test
+    fun testGetSchemaInfoAtLocation_textUnderNoHeadingComesBeforeEverySection() {
+        val schema = """
+            {
+              type: object
+              properties: {
+                value: {
+                  anyOf: [
+                    { type: string, description: 'Some text' }
+                    { type: string, description: 'A code', pattern: '^[A-Z]+' }
+                  ]
+                }
+              }
+              if: { properties: { strict: { const: true } }, required: [strict] }
+              then: { properties: { value: { description: 'Checked strictly' } } }
+            }
+        """.trimIndent()
+
+        // The undecided if describes `value` only through its then, so it splits nothing
+        assertEquals(
+            separated(
+                "Checked strictly\n\n",
+                "**Option 1**\n\nSome text\n\n*Type:* `string`\n\n",
+                "**Option 2**\n\nA code\n\n*Type:* `string`\n\n*Pattern:* `^[A-Z]+`\n\n"
+            ),
+            getInfoAtCaret(schema, "value: <caret>ABC")
+        )
+    }
+
+    @Test
+    fun testGetSchemaInfoAtLocation_choiceSplittingTheValueWithinABranchIsHeadedByBoth() {
+        val schema = """
+            {
+              type: object
+              properties: {
+                item: {
+                  oneOf: [
+                    {
+                      title: First
+                      properties: { p: { anyOf: [ { type: string, description: 'p as text' }, { description: 'p as anything' } ] } }
+                    }
+                    { title: Second, properties: { p: { description: 'p in second' } } }
+                  ]
+                }
+              }
+            }
+        """.trimIndent()
+
+        assertEquals(
+            separated(
+                "**First › Option 1**\n\np as text\n\n*Type:* `string`\n\n",
+                "**First › Option 2**\n\np as anything\n\n",
+                "**Second**\n\np in second\n\n"
+            ),
+            getInfoAtCaret(schema, "item: { p: <caret>x }")
+        )
+    }
+
+    @Test
+    fun testGetSchemaInfoAtLocation_openIfBranchesHeadedByTheirTitles() {
+        val schema = """
+            {
+              type: object
+              if: { properties: { mode: { const: advanced } }, required: [mode] }
+              then: { title: Advanced, properties: { level: { description: 'Level when advanced' } } }
+              else: { title: Basic, properties: { level: { description: 'Level otherwise' } } }
+            }
+        """.trimIndent()
+
+        assertEquals(
+            separated("**Advanced**\n\nLevel when advanced\n\n", "**Basic**\n\nLevel otherwise\n\n"),
+            getInfoAtCaret(schema, "level: <caret>3")
+        )
+        // A `mode` decides it, leaving a single branch
+        assertEquals("Level when advanced\n\n", getInfoAtCaret(schema, "mode: advanced\nlevel: <caret>3"))
+    }
+
+    @Test
+    fun testGetSchemaInfoAtLocation_untitledIfBranchesHeadedThenAndElse() {
+        val schema = """
+            {
+              type: object
+              if: { properties: { mode: { const: advanced } }, required: [mode] }
+              then: { properties: { level: { description: 'Level when advanced' } } }
+              else: { properties: { level: { description: 'Level otherwise' } } }
+            }
+        """.trimIndent()
+
+        assertEquals(
+            separated("**Then**\n\nLevel when advanced\n\n", "**Else**\n\nLevel otherwise\n\n"),
+            getInfoAtCaret(schema, "level: <caret>3")
+        )
+    }
+
+    @Test
+    fun testGetSchemaInfoAtLocation_branchTakenThroughDifferentlyTitledSubschemasHeadedByItsPosition() {
+        fun schema(secondThenTitle: String) = """
+            {
+              type: object
+              allOf: [
+                {
+                  if: { properties: { mode: { const: advanced } }, required: [mode] }
+                  then: { title: Advanced, properties: { level: { description: 'Level when advanced' } } }
+                  else: { title: Basic, properties: { level: { description: 'Level otherwise' } } }
+                }
+                {
+                  if: { properties: { mode: { const: advanced } }, required: [mode] }
+                  then: { $secondThenTitle properties: { level: { description: 'Level for experts' } } }
+                }
+              ]
+            }
+        """.trimIndent()
+
+        // The two equal `if`s are one choice, whose `then` is taken through two subschemas
+        for (secondThenTitle in listOf("title: Expert,", "")) {
+            assertEquals(
+                separated("**Then**\n\nLevel when advanced\n\n", "Level for experts\n\n", "**Basic**\n\nLevel otherwise\n\n"),
+                getInfoAtCaret(schema(secondThenTitle), "level: <caret>3"),
+                secondThenTitle
+            )
+        }
+    }
+
+    @Test
+    fun testGetSchemaInfoAtLocation_branchesDescribingTheValueAlikeAreHeadedBesideOneThatDiffers() {
+        val schema = """
+            {
+              type: object
+              properties: {
+                shape: {
+                  anyOf: [
+                    { title: Circle, properties: { size: { type: number, description: 'Size in mm' } } }
+                    { title: Square, properties: { size: { type: number, description: 'Size in mm' } } }
+                    { title: Tri, properties: { size: { type: number, description: 'Size in inches' } } }
+                  ]
+                }
+              }
+            }
+        """.trimIndent()
+
+        assertEquals(
+            separated(
+                "**Circle**\n\nSize in mm\n\n*Type:* `number`\n\n",
+                "**Square**\n\nSize in mm\n\n*Type:* `number`\n\n",
+                "**Tri**\n\nSize in inches\n\n*Type:* `number`\n\n"
+            ),
+            getInfoAtCaret(schema, "shape: { size: <caret>3 }")
+        )
+    }
+
+    @Test
+    fun testGetSchemaInfoAtLocation_draft2020_12BranchHeadedByItsOwnTitleOrElseByTheTitleItsRefNames() {
+        val schema = $$"""
+            {
+              "$schema": "https://json-schema.org/draft/2020-12/schema",
+              "properties": {
+                "shape": { "oneOf": [{ "$ref": "#/$defs/circle" }, { "$ref": "#/$defs/square", "title": "Box" }] }
+              },
+              "$defs": {
+                "circle": { "title": "Circle", "properties": { "kind": { "const": "circle", "description": "circle kind" } } },
+                "square": { "title": "Square", "properties": { "kind": { "const": "square", "description": "square kind" } } }
+              }
+            }
+        """
+
+        assertEquals(
+            separated("**Circle**\n\ncircle kind\n\n", "**Box**\n\nsquare kind\n\n"),
+            getInfoAtCaret(schema, "shape: { kind: <caret> }")
+        )
     }
 
     @Test

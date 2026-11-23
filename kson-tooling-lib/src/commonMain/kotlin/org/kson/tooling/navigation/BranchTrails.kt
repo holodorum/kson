@@ -31,7 +31,7 @@ internal fun List<NavigatedSchema>.allowedAlongTrails(allowedBy: (KsonValue) -> 
 }
 
 // Compares choices for equality rather than grouping by hash, as hashing a schema node walks all of it
-private fun groupByChoice(schemas: List<NavigatedSchema>, trailIndex: Int): List<Pair<Choice, List<NavigatedSchema>>> {
+internal fun groupByChoice(schemas: List<NavigatedSchema>, trailIndex: Int): List<Pair<Choice, List<NavigatedSchema>>> {
     val groups = mutableListOf<Pair<Choice, MutableList<NavigatedSchema>>>()
     for (schema in schemas) {
         val choice = schema.branchTrail[trailIndex].choice

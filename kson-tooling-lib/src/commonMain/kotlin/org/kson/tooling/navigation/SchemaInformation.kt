@@ -1,6 +1,7 @@
 package org.kson.tooling.navigation
 
 import org.kson.ast.AstNode
+import org.kson.schema.SchemaNode
 import org.kson.tooling.CompletionItem
 import org.kson.tooling.CompletionKind
 import org.kson.value.toKsonValueOrNull
@@ -68,6 +69,17 @@ internal object SchemaInformation{
             }
         }
     }
+
+    /**
+     * Returns the hover text for the value [schemas] were navigated to: the text that no choice splits, then a section
+     * under its heading for each branch of a choice that does (see [hoverSections]).  A block that repeats is shown
+     * once.
+     */
+    fun getSchemaInfo(schemas: List<NavigatedSchema>): String {
+        val sections = hoverSections(schemas, trailIndex = 0, heading = emptyList())
+        val blocks = sections.first().infos + sections.drop(1).mapNotNull { it.headedText() }
+        return blocks.distinct().joinToString(INFO_SEPARATOR)
+    }
 }
 
 /**
@@ -100,6 +112,73 @@ private fun extractCompletionsWithNarrowing(resolvedSchemas: List<NavigatedSchem
 private fun valueLabels(schema: InternalKsonValue): Set<String>? =
     schema.extractCompletions().filter { it.kind == CompletionKind.VALUE }.map { it.label }.toSet().ifEmpty { null }
 
+private const val INFO_SEPARATOR = "\n\n---\n\n"
+
+/** Hover text under the branch labels in [heading], or under no heading when it has none. */
+private class Section(val heading: List<String>, val infos: List<String>) {
+    fun headedText(): String? {
+        if (infos.isEmpty()) return null
+        val headingLine = "**${heading.joinToString(" › ")}**\n\n"
+        val text = infos.joinToString(INFO_SEPARATOR)
+        // hovering a branch's own schema shows its title already
+        return if (text.startsWith(headingLine)) text else headingLine + text
+    }
+}
+
+/**
+ * Returns the hover sections for [schemas], which took the same branches for the first [trailIndex] steps of their
+ * trails.  The first section is the one under [heading].  A choice splits the value when its open branches describe
+ * it differently, and then each branch that describes it adds its own sections, with the branch's label added to
+ * [heading].
+ */
+private fun hoverSections(schemas: List<NavigatedSchema>, trailIndex: Int, heading: List<String>): List<Section> {
+    val (unconditional, underChoices) = schemas.partition { it.branchTrail.size == trailIndex }
+    val infos = unconditional.hoverInfos().toMutableList()
+    val branchSections = mutableListOf<Section>()
+    for ((choice, group) in groupByChoice(underChoices, trailIndex)) {
+        val describedBranches = choice.openBranches
+            .map { branch -> branch to group.filter { it.branchTrail[trailIndex].branch == branch } }
+            .filter { (_, onBranch) -> onBranch.hoverInfos().isNotEmpty() }
+        val splitsTheValue = describedBranches.map { (_, onBranch) -> onBranch.hoverInfos() }.distinct().size > 1
+        if (splitsTheValue) {
+            for ((branch, onBranch) in describedBranches) {
+                val label = branchLabel(branch, onBranch, trailIndex)
+                branchSections += hoverSections(onBranch, trailIndex + 1, heading + label)
+            }
+        } else {
+            val further = hoverSections(group, trailIndex + 1, heading)
+            infos += further.first().infos
+            branchSections += further.drop(1)
+        }
+    }
+    return listOf(Section(heading, infos.distinct())) + branchSections
+}
+
+private fun List<NavigatedSchema>.hoverInfos(): List<String> = mapNotNull { it.value.extractSchemaInfo() }.distinct()
+
+/**
+ * Returns the label of [branch], which [onBranch] took at step [trailIndex] of their trails: the title of the branch's
+ * subschema, or else the branch's position.  Equal `if`s in two `allOf` members are one choice whose `then`s may
+ * differ, so the title is used only when every subschema taking the branch has it.
+ */
+private fun branchLabel(branch: Branch, onBranch: List<NavigatedSchema>, trailIndex: Int): String {
+    val title = onBranch.map { it.branchTrail[trailIndex].branchSchema.title() }.distinct().singleOrNull()
+    return title ?: when (branch) {
+        is Branch.Index -> "Option ${branch.index + 1}"
+        Branch.Then -> "Then"
+        Branch.Else -> "Else"
+    }
+}
+
+/** Returns the title of this schema, or else the title of the schema [refTargetInPlace] returns. */
+private fun SchemaNode.title(): String? = value.title() ?: refTargetInPlace()?.value?.title()
+
+/** Returns the schema this schema's `$ref` names, if the `$ref` keeps the keywords beside it and resolves. */
+private fun SchemaNode.refTargetInPlace(): SchemaNode? = subschemas.firstOrNull { it.keyword == $$"$ref" }?.resolved
+
+private fun InternalKsonValue.title(): String? =
+    ((this as? InternalKsonObject)?.propertyLookup?.get("title") as? InternalKsonString)?.value
+
 /**
  * Extract schema information from a schema node.
  *
@@ -115,9 +194,7 @@ fun InternalKsonValue.extractSchemaInfo(): String? {
 
     return buildString {
         // Title (bold header)
-        (props["title"] as? InternalKsonString)?.value?.let {
-            append("**$it**\n\n")
-        }
+        title()?.let { append("**$it**\n\n") }
 
         // Description (main documentation)
         when (val desc = props["description"]) {
