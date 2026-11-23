@@ -601,9 +601,12 @@ class SchemaInfoLocationTest {
     fun testGetSchemaInfoAtLocation_openBranchesOwnTitlesAreNotRepeated() {
         assertEquals(
             separated(
-                "**Circle**\n\nround\n\n*Type:* `object`\n\n",
-                "**Square**\n\nboxy\n\n*Type:* `object`\n\n",
-                "**Tri**\n\npointy\n\n*Type:* `object`\n\n"
+                "**Circle**\n\nround\n\n*Type:* `object`\n\n" +
+                    "**Declared properties**\n\n- `kind`: circle kind\n- `radius` (`number`): Radius in mm\n\n",
+                "**Square**\n\nboxy\n\n*Type:* `object`\n\n" +
+                    "**Declared properties**\n\n- `kind`: square kind\n- `side` (`number`): Side in mm\n\n",
+                "**Tri**\n\npointy\n\n*Type:* `object`\n\n" +
+                    "**Declared properties**\n\n- `kind`: tri kind\n- `base` (`number`): Base in mm\n\n"
             ),
             getInfoAtCaret(ShapeSchemas.union, "sh<caret>ape: {}")
         )

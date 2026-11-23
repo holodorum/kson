@@ -9,6 +9,7 @@ import org.kson.tooling.navigation.NavigatedSchema
 import org.kson.tooling.navigation.SchemaInformation
 import org.kson.tooling.navigation.SchemaNavigator
 import org.kson.ast.AstNode
+import org.kson.ast.ObjectNode
 import org.kson.parser.Coordinates
 import org.kson.parser.Location
 import org.kson.parser.TokenType
@@ -45,6 +46,7 @@ object KsonTooling {
      * When multiple valid schemas exist, their information is combined with separators.
      * When the open branches of a `oneOf`, `anyOf` or `if` describe the value differently, each branch's
      * information is headed by its title, or else by its position.
+     * For an object, each schema's information also lists the properties the schema declares.
      *
      * @param document The pre-parsed document being edited
      * @param schema The pre-parsed schema for the document, read error-tolerantly so a localized parse error still drives results
@@ -61,8 +63,9 @@ object KsonTooling {
         val parsedSchema = schema.partialKsonValue ?: return null
         val documentPointer = KsonValuePathBuilder(document, Coordinates(line, column)).buildTreePointerToPosition() ?: return null
         val validSchemas = resolveSchemas(IndexedSchemaDocuments(SchemaDocument(parsedSchema)), document, documentPointer)
+        val hoveredNode = document.rootAstNode?.let { AstNodeWalker.navigate(it, documentPointer) }
 
-        return SchemaInformation.getSchemaInfo(validSchemas)
+        return SchemaInformation.getSchemaInfo(validSchemas, objectHover = hoveredNode is ObjectNode)
     }
 
     /**

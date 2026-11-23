@@ -1,6 +1,7 @@
 package org.kson.tooling.navigation
 
 import org.kson.ast.AstNode
+import org.kson.schema.Applies
 import org.kson.schema.SchemaNode
 import org.kson.tooling.CompletionItem
 import org.kson.tooling.CompletionKind
@@ -73,10 +74,10 @@ internal object SchemaInformation{
     /**
      * Returns the hover text for the value [schemas] were navigated to: the text that no choice splits, then a section
      * under its heading for each branch of a choice that does (see [hoverSections]).  A block that repeats is shown
-     * once.
+     * once.  [objectHover] says whether the value is an object, whose text also lists declared properties.
      */
-    fun getSchemaInfo(schemas: List<NavigatedSchema>): String {
-        val sections = hoverSections(schemas, trailIndex = 0, heading = emptyList())
+    fun getSchemaInfo(schemas: List<NavigatedSchema>, objectHover: Boolean): String {
+        val sections = hoverSections(schemas, trailIndex = 0, heading = emptyList(), objectHover)
         val blocks = sections.first().infos + sections.drop(1).mapNotNull { it.headedText() }
         return blocks.distinct().joinToString(INFO_SEPARATOR)
     }
@@ -129,24 +130,33 @@ private class Section(val heading: List<String>, val infos: List<String>) {
  * Returns the hover sections for [schemas], which took the same branches for the first [trailIndex] steps of their
  * trails.  The first section is the one under [heading].  A choice splits the value when its open branches describe
  * it differently, and then each branch that describes it adds its own sections, with the branch's label added to
- * [heading].
+ * [heading].  With [objectHover], an open branch that doesn't describe the value counts as describing it differently.
  */
-private fun hoverSections(schemas: List<NavigatedSchema>, trailIndex: Int, heading: List<String>): List<Section> {
+private fun hoverSections(
+    schemas: List<NavigatedSchema>,
+    trailIndex: Int,
+    heading: List<String>,
+    objectHover: Boolean
+): List<Section> {
     val (unconditional, underChoices) = schemas.partition { it.branchTrail.size == trailIndex }
-    val infos = unconditional.hoverInfos().toMutableList()
+    val infos = unconditional.hoverInfos(objectHover).toMutableList()
     val branchSections = mutableListOf<Section>()
     for ((choice, group) in groupByChoice(underChoices, trailIndex)) {
-        val describedBranches = choice.openBranches
+        val openBranches = choice.openBranches
             .map { branch -> branch to group.filter { it.branchTrail[trailIndex].branch == branch } }
-            .filter { (_, onBranch) -> onBranch.hoverInfos().isNotEmpty() }
-        val splitsTheValue = describedBranches.map { (_, onBranch) -> onBranch.hoverInfos() }.distinct().size > 1
+        val describedBranches = openBranches.filter { (_, onBranch) -> onBranch.hoverInfos(objectHover).isNotEmpty() }
+        // Without a heading, one branch's declared properties would seem to apply to the object, though another open
+        // branch may leave it unconstrained
+        val comparedBranches = if (objectHover) openBranches else describedBranches
+        val splitsTheValue =
+            comparedBranches.map { (_, onBranch) -> onBranch.hoverInfos(objectHover) }.distinct().size > 1
         if (splitsTheValue) {
             for ((branch, onBranch) in describedBranches) {
                 val label = branchLabel(branch, onBranch, trailIndex)
-                branchSections += hoverSections(onBranch, trailIndex + 1, heading + label)
+                branchSections += hoverSections(onBranch, trailIndex + 1, heading + label, objectHover)
             }
         } else {
-            val further = hoverSections(group, trailIndex + 1, heading)
+            val further = hoverSections(group, trailIndex + 1, heading, objectHover)
             infos += further.first().infos
             branchSections += further.drop(1)
         }
@@ -154,7 +164,48 @@ private fun hoverSections(schemas: List<NavigatedSchema>, trailIndex: Int, headi
     return listOf(Section(heading, infos.distinct())) + branchSections
 }
 
-private fun List<NavigatedSchema>.hoverInfos(): List<String> = mapNotNull { it.value.extractSchemaInfo() }.distinct()
+private fun List<NavigatedSchema>.hoverInfos(objectHover: Boolean): List<String> =
+    mapNotNull { it.hoverInfo(objectHover) }.distinct()
+
+private fun NavigatedSchema.hoverInfo(objectHover: Boolean): String? {
+    val properties = if (objectHover) declaredPropertiesInfo() else null
+    return listOfNotNull(value.extractSchemaInfo(), properties).joinToString("").ifEmpty { null }
+}
+
+/**
+ * Returns a Markdown list of the properties this schema declares under `properties`, in declared order, or null if it
+ * declares none.  The list doesn't go into the properties' own properties, and leaves out properties that only
+ * `patternProperties` or `additionalProperties` allow.
+ */
+private fun NavigatedSchema.declaredPropertiesInfo(): String? {
+    val entries = schema.subschemas.mapNotNull { subschema ->
+        (subschema.applies as? Applies.Property)?.let { propertyEntry(it.name, subschema.resolved) }
+    }
+    if (entries.isEmpty()) return null
+    return entries.joinToString("\n", prefix = "**Declared properties**\n\n", postfix = "\n\n")
+}
+
+/**
+ * Returns the list entry for the property [name] whose schema is [schema]: its type and the first line of its
+ * description, read from [schema] or else from [refTargetInPlace], or a note that its `$ref` names no schema or that it
+ * allows nothing.
+ */
+private fun propertyEntry(name: String, schema: SchemaNode): String {
+    val ref = (schema.value as? InternalKsonObject)?.propertyLookup?.get($$"$ref")
+    val refTarget = schema.refTargetInPlace()
+    val described = listOfNotNull(schema, refTarget).map { it.value }
+    val summary = when {
+        schema.endsAtUnresolvedRef || (ref is InternalKsonString && refTarget == null) -> " (unresolved reference)"
+        described.any { it.isFalseSchema } -> " (not allowed)"
+        else -> {
+            val type = described.firstNotNullOfOrNull(::extractTypeHint)?.let { " (`$it`)" }.orEmpty()
+            val description = described.firstNotNullOfOrNull { it.description() }
+                ?.lineSequence()?.firstOrNull { it.isNotBlank() }?.trim()
+            type + description?.let { ": $it" }.orEmpty()
+        }
+    }
+    return "- `$name`$summary"
+}
 
 /**
  * Returns the label of [branch], which [onBranch] took at step [trailIndex] of their trails: the title of the branch's
@@ -179,6 +230,13 @@ private fun SchemaNode.refTargetInPlace(): SchemaNode? = subschemas.firstOrNull 
 private fun InternalKsonValue.title(): String? =
     ((this as? InternalKsonObject)?.propertyLookup?.get("title") as? InternalKsonString)?.value
 
+private fun InternalKsonValue.description(): String? =
+    when (val description = (this as? InternalKsonObject)?.propertyLookup?.get("description")) {
+        is InternalKsonString -> description.value
+        is InternalEmbedBlock -> description.embedContent.value
+        else -> null
+    }
+
 /**
  * Extract schema information from a schema node.
  *
@@ -197,11 +255,7 @@ fun InternalKsonValue.extractSchemaInfo(): String? {
         title()?.let { append("**$it**\n\n") }
 
         // Description (main documentation)
-        when (val desc = props["description"]) {
-            is InternalKsonString -> desc.value
-            is InternalEmbedBlock -> desc.embedContent.value
-            else -> null
-        }?.let { append("$it\n\n") }
+        description()?.let { append("$it\n\n") }
 
         // Type information
         when (val typeValue: InternalKsonValue? = props["type"]) {

@@ -145,6 +145,32 @@ describe('HoverService', () => {
         );
     });
 
+    it('should list the properties a hovered object declares, one level deep', () => {
+        const schemaContent = `{
+            properties: {
+                job: {
+                    type: object
+                    properties: {
+                        limits: { type: object, description: "Per-run limits" }
+                        concurrency: {
+                            type: object
+                            description: "Concurrent runs"
+                            properties: { limit: { type: integer, description: "Maximum active runs" } }
+                        }
+                    }
+                }
+            }
+        }`;
+
+        const hover = getHover('job: {}', pos(0, 5), schemaContent);
+        assert.ok(hover, 'Hover should not be null');
+        assert.strictEqual(
+            (hover.contents as MarkupContent).value,
+            '*Type:* `object`\n\n**Declared properties**\n\n' +
+                '- `limits` (`object`): Per-run limits\n- `concurrency` (`object`): Concurrent runs\n\n'
+        );
+    });
+
     it('should handle enum values in hover', () => {
         const schemaContent = `{
             type: object
