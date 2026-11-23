@@ -248,6 +248,36 @@ fn test_kson_analyze_against_a_schema() {
     assert!(errors[1].message().contains("age"));
 }
 
+#[test]
+fn test_kson_analyze_gives_a_failed_unions_branches_as_related_information() {
+    let result = Kson::parse_schema(
+        r#"{ "oneOf": [
+            { "title": "A", "properties": { "kind": { "const": "a" } } },
+            { "title": "B", "properties": { "kind": { "const": "b" } } }
+        ] }"#,
+    );
+    let Ok(success) = result else {
+        panic!("expected success, found failure")
+    };
+
+    let errors = Kson::analyze("kind: c", None, Some(success.schema_validator())).errors();
+    assert_eq!(1, errors.len(), "got: {}", messages_to_string(&errors));
+    assert_eq!(r#"Value must be one of: "a", "b""#, errors[0].headline());
+    let related: Vec<(String, i32, i32)> = errors[0]
+        .related_information()
+        .iter()
+        .map(|related| (related.message(), related.start().line(), related.start().column()))
+        .collect();
+    assert_eq!(
+        vec![
+            ("Value matches none of these sub-schemas:".to_string(), 0, 0),
+            (r#"A: Value must be exactly equal to "a""#.to_string(), 0, 6),
+            (r#"B: Value must be exactly equal to "b""#.to_string(), 0, 6),
+        ],
+        related
+    );
+}
+
 /// Transform messages to strings, so we can snapshot them
 fn messages_to_string(msgs: &[Message]) -> String {
     let mut output = String::new();

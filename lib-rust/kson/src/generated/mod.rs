@@ -490,6 +490,29 @@ impl Message {
         FromKotlinObject::from_kotlin_object(result)
     }
 
+    /// The messages in the listings that explain this one, each once and at its own place: a listing's heading at the
+    /// value its union is about, then what the listing lists
+    pub fn related_information(
+        &self,
+    ) -> Vec<RelatedInformation> {
+        let self_ptr = self.to_kotlin_object();
+        let self_obj = self_ptr.as_kotlin_object();
+
+
+        let (_, _detach_guard) = util::attach_thread_to_java_vm();
+        let result = call_jvm_function!(
+            util,
+            c"org/kson/Message",
+            c"getRelatedInformation",
+            c"()Ljava/util/List;",
+            CallObjectMethod,
+            self_obj,
+
+        );
+
+        util::from_kotlin_list(result)
+    }
+
     /// Render this message as human-readable text: its [headline] and where it starts, then the listings that explain
     /// it. Note that start/end [Position] are 0-based, while the line and column rendered here are 1-based.
     pub fn render(
@@ -3406,6 +3429,129 @@ impl PartialEq for TranspileOptions {
     }
 }
 impl std::hash::Hash for TranspileOptions {
+    fn hash<H>(&self, state: &mut H)
+    where
+        H: std::hash::Hasher,
+    {
+        util::apply_hash_code(self.to_kotlin_object(), state)
+    }
+}
+
+
+/// A message in a listing that explains a [Message], about what lies from [start] to [end], such as one error a branch
+/// of a failed `oneOf` found, named after that branch
+#[derive(Clone)]
+pub struct RelatedInformation {
+    kotlin_ptr: KotlinPtr,
+}
+
+impl FromKotlinObject for RelatedInformation {
+    fn from_kotlin_object(obj: self::sys::jobject) -> Self {
+        let (env, _detach_guard) = util::attach_thread_to_java_vm();
+        let kotlin_ptr = util::to_gc_global_ref(env, obj);
+        Self { kotlin_ptr }
+    }
+}
+
+impl ToKotlinObject for RelatedInformation {
+    fn to_kotlin_object(&self) -> KotlinPtr {
+        self.kotlin_ptr.clone()
+    }
+}
+
+impl AsKotlinObject for RelatedInformation {
+    fn as_kotlin_object(&self) -> self::sys::jobject {
+        self.kotlin_ptr.inner.inner
+    }
+}
+
+impl RelatedInformation {
+}
+
+
+impl RelatedInformation {
+
+
+    pub fn message(
+        &self,
+    ) -> String {
+        let self_ptr = self.to_kotlin_object();
+        let self_obj = self_ptr.as_kotlin_object();
+
+
+        let (_, _detach_guard) = util::attach_thread_to_java_vm();
+        let result = call_jvm_function!(
+            util,
+            c"org/kson/RelatedInformation",
+            c"getMessage",
+            c"()Ljava/lang/String;",
+            CallObjectMethod,
+            self_obj,
+
+        );
+
+        FromKotlinObject::from_kotlin_object(result)
+    }
+
+
+    pub fn start(
+        &self,
+    ) -> Position {
+        let self_ptr = self.to_kotlin_object();
+        let self_obj = self_ptr.as_kotlin_object();
+
+
+        let (_, _detach_guard) = util::attach_thread_to_java_vm();
+        let result = call_jvm_function!(
+            util,
+            c"org/kson/RelatedInformation",
+            c"getStart",
+            c"()Lorg/kson/Position;",
+            CallObjectMethod,
+            self_obj,
+
+        );
+
+        FromKotlinObject::from_kotlin_object(result)
+    }
+
+
+    pub fn end(
+        &self,
+    ) -> Position {
+        let self_ptr = self.to_kotlin_object();
+        let self_obj = self_ptr.as_kotlin_object();
+
+
+        let (_, _detach_guard) = util::attach_thread_to_java_vm();
+        let result = call_jvm_function!(
+            util,
+            c"org/kson/RelatedInformation",
+            c"getEnd",
+            c"()Lorg/kson/Position;",
+            CallObjectMethod,
+            self_obj,
+
+        );
+
+        FromKotlinObject::from_kotlin_object(result)
+    }
+}
+
+impl std::fmt::Debug for RelatedInformation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let obj = self.to_kotlin_object();
+        write!(f, "{}", util::call_to_string(c"org/kson/RelatedInformation", &obj))
+    }
+}
+
+impl Eq for RelatedInformation {}
+impl PartialEq for RelatedInformation {
+    fn eq(&self, other: &RelatedInformation) -> bool {
+        util::equals(self.to_kotlin_object(), other.to_kotlin_object())
+    }
+}
+impl std::hash::Hash for RelatedInformation {
     fn hash<H>(&self, state: &mut H)
     where
         H: std::hash::Hasher,

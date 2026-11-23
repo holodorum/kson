@@ -536,6 +536,26 @@ class Message(KotlinObjectBase):
 
         return cast(Any, (_java_string_to_python_str)(result))
 
+    def related_information(
+        self,
+    ) -> List[RelatedInformation]:
+        """The messages in the listings that explain this one, each once and at its own place: a listing's heading at the
+        value its union is about, then what the listing lists
+        """
+
+
+        jni_ref = self._jni_ref
+        result = _call_method(
+            b"org/kson/Message",
+            jni_ref,
+            b"getRelatedInformation",
+            b"()Ljava/util/List;",
+            "ObjectMethod",
+            []
+        )
+
+        return cast(Any, (lambda x0: _from_kotlin_list(x0, lambda x1: _from_kotlin_object(RelatedInformation, x1)))(result))
+
     def render(
         self,
     ) -> str:
@@ -1473,6 +1493,65 @@ class _TranspileOptions_Yaml(TranspileOptions):
         )
 TranspileOptions.Yaml = _TranspileOptions_Yaml
 
+
+
+class RelatedInformation(KotlinObjectBase):
+    """A message in a listing that explains a [Message], about what lies from [start] to [end], such as one error a branch
+    of a failed `oneOf` found, named after that branch
+    """
+
+
+
+    def message(
+        self,
+    ) -> str:
+
+
+        jni_ref = self._jni_ref
+        result = _call_method(
+            b"org/kson/RelatedInformation",
+            jni_ref,
+            b"getMessage",
+            b"()Ljava/lang/String;",
+            "ObjectMethod",
+            []
+        )
+
+        return cast(Any, (_java_string_to_python_str)(result))
+
+    def start(
+        self,
+    ) -> Position:
+
+
+        jni_ref = self._jni_ref
+        result = _call_method(
+            b"org/kson/RelatedInformation",
+            jni_ref,
+            b"getStart",
+            b"()Lorg/kson/Position;",
+            "ObjectMethod",
+            []
+        )
+
+        return cast(Any, (lambda x0: _from_kotlin_object(Position, x0))(result))
+
+    def end(
+        self,
+    ) -> Position:
+
+
+        jni_ref = self._jni_ref
+        result = _call_method(
+            b"org/kson/RelatedInformation",
+            jni_ref,
+            b"getEnd",
+            b"()Lorg/kson/Position;",
+            "ObjectMethod",
+            []
+        )
+
+        return cast(Any, (lambda x0: _from_kotlin_object(Position, x0))(result))
 
 
 class Kson(KotlinObjectBase):

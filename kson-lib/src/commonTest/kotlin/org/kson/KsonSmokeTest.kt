@@ -423,6 +423,24 @@ class KsonSmokeTest {
         )
     }
 
+    /**
+     * For readers that show [Message.relatedInformation] beside the [Message.headline]: the listing's heading at the
+     * value the union is about, then each error a branch found at the error's location, named after its branch
+     */
+    @Test
+    fun testAnalyzeWithSchemaGivesAFailedUnionsBranchesAsRelatedInformation() {
+        val error = analyzeAFailedUnion().single()
+
+        assertEquals(
+            listOf(
+                "Value matches none of these sub-schemas:" to "1:1",
+                "A: Value must be exactly equal to \"a\"" to "1:7",
+                "B: Value must be exactly equal to \"b\"" to "1:7"
+            ),
+            error.relatedInformation.map { it.message to it.start.render1Based() }
+        )
+    }
+
     @Test
     fun testMessageWithNothingRelatedIsItsOwnHeadline() {
         val result = Kson.toJson("""{"invalid": }""")
@@ -430,6 +448,7 @@ class KsonSmokeTest {
         val error = result.errors.first()
 
         assertEquals(error.message, error.headline)
+        assertEquals(emptyList(), error.relatedInformation)
     }
 
     /**

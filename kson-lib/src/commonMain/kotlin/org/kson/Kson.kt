@@ -136,7 +136,10 @@ object Kson {
                 severity = severity,
                 start = Position(it.location.start),
                 end = Position(it.location.end),
-                headline = it.message.toString()
+                headline = it.message.toString(),
+                relatedInformation = it.relatedMessages().map { related ->
+                    RelatedInformation(related.text, Position(related.location.start), Position(related.location.end))
+                }
             )
         }
     }
@@ -412,7 +415,12 @@ class Message internal constructor(
     val start: Position,
     val end: Position,
     /** What this message says, without the listings that explain it */
-    val headline: String
+    val headline: String,
+    /**
+     * The messages in the listings that explain this one, each once and at its own place: a listing's heading at the
+     * value its union is about, then what the listing lists
+     */
+    val relatedInformation: List<RelatedInformation>
 ) {
     /**
      * Render this message as human-readable text: its [headline] and where it starts, then the listings that explain
@@ -426,6 +434,12 @@ class Message internal constructor(
      */
     override fun toString(): String = render()
 }
+
+/**
+ * A message in a listing that explains a [Message], about what lies from [start] to [end], such as one error a branch
+ * of a failed `oneOf` found, named after that branch
+ */
+class RelatedInformation internal constructor(val message: String, val start: Position, val end: Position)
 
 /**
  * Represents the severity of a [Message]

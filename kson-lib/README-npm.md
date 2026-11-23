@@ -124,6 +124,8 @@ if (yamlResult instanceof Result.Success) {
   - `severity`: a `MessageSeverity`
   - `start` / `end`: `Position`s marking the span the error covers
   - `headline`: the text of the error alone, without the listings
+  - `relatedInformation`: a `KtList` of the messages in those listings, each with its own `message`, `start` and
+    `end`: a listing's heading at the value its union is about, then what the listing lists
 
 ### Reading errors
 
