@@ -52,8 +52,8 @@ internal class JsonObjectSchema(
     val comment: String?,
     val default: KsonValue?,
 
-    private val typeValidator: TypeValidator?,
-    private val keywords: List<CompiledKeyword>
+    internal val typeValidator: TypeValidator?,
+    internal val keywords: List<CompiledKeyword>
 ) : JsonSchema {
 
   override fun descriptionWithDefault(): String {
@@ -151,7 +151,10 @@ internal class JsonObjectSchema(
       .firstOrNull()
       ?.propertySchemas ?: emptyMap()
 
-  override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
+  override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) =
+    ValidationRecorder.observe(this, ksonValue) { validateKeywords(ksonValue, messageSink, sourceContext) }
+
+  private fun validateKeywords(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
     val typeFailures = typeValidator?.failures(ksonValue).orEmpty()
     if (typeFailures.isNotEmpty()) {
       messageSink.log(typeFailures)
@@ -177,7 +180,10 @@ private fun MessageSink.log(messages: List<LoggedMessage>) = messages.forEach { 
  */
 internal class JsonBooleanSchema(val valid: Boolean) : JsonSchema {
   override fun descriptionWithDefault() = if (valid) "This schema accepts all JSON as valid" else "This schema rejects all JSON as invalid"
-  override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
+  override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) =
+    ValidationRecorder.observe(this, ksonValue) { validateValue(ksonValue, messageSink) }
+
+  private fun validateValue(ksonValue: KsonValue, messageSink: MessageSink) {
     if (valid) {
       return
     } else {
