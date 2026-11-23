@@ -2,6 +2,7 @@ package org.kson.schema.validators
 
 import org.kson.value.KsonObject
 import org.kson.value.KsonValue
+import org.kson.parser.Location
 import org.kson.parser.LoggedMessage
 import org.kson.parser.MessageSink
 import org.kson.parser.RelatedMessages
@@ -34,18 +35,21 @@ import org.kson.schema.Pins
  * The report lists the branches in [LoggedMessage.related] listings of one error, not in errors of their own: the
  * no-match error when nothing is reported separately or the leading branches have errors besides, and otherwise the
  * first error reported separately.
+ *
+ * A pinned value that lies inside one of [authoring], the locations of values still being typed, pins nothing.
  */
 internal fun reportUnionMatchFailure(
     branches: List<JsonSchema>,
     ksonValue: KsonValue,
     messageSink: MessageSink,
     matchAttemptMessageSinks: List<LabelledMessageSink>,
-    noMatchMessage: Message
+    noMatchMessage: Message,
+    authoring: List<Location> = emptyList()
 ) {
     // Find the branches the document most likely meant, or an enum error when no branch accepts a
     // pinned value
     val enumErrors = MessageSink()
-    val leading = leadingBranches(branches, ksonValue, enumErrors)
+    val leading = leadingBranches(branches, ksonValue, enumErrors, authoring)
         .map { matchAttemptMessageSinks[it] }
 
     // Errors all the likely branches agree on are reported once, right where they occur
@@ -110,13 +114,14 @@ private class SharedErrors(val reported: Set<LoggedMessage>, val logged: Set<Log
 private fun leadingBranches(
     branches: List<JsonSchema>,
     ksonValue: KsonValue,
-    enumErrors: MessageSink
+    enumErrors: MessageSink,
+    authoring: List<Location>
 ): List<Int> {
     if (ksonValue !is KsonObject) {
         return branches.indices.toList()
     }
     val document = ksonValue.propertyLookup
-    return when (val pins = Pins.ofDiscriminators(branches, ksonValue)) {
+    return when (val pins = Pins.ofDiscriminators(branches, ksonValue, authoring)) {
         is Pins.None -> {
             pins.rejected.forEach { (property, allowedValues) ->
                 reportEnumValueNotAllowed(document.getValue(property), enumErrors, allowedValues)

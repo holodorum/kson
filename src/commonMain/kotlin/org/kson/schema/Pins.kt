@@ -29,9 +29,12 @@ internal sealed interface Pins {
         fun ofAll(branches: List<JsonSchema?>, value: KsonValue, authoring: List<Location> = emptyList()): Pins =
             narrow(branches, value, onlyDiscriminators = false, authoring)
 
-        /** What the pins in [value] decide among [branches].  Only [discriminators] count. */
-        fun ofDiscriminators(branches: List<JsonSchema?>, value: KsonValue): Pins =
-            narrow(branches, value, onlyDiscriminators = true, authoring = emptyList())
+        /**
+         * What the pins in [value] decide among [branches].  Only [discriminators] count.  A property whose value lies
+         * inside one of [authoring], the locations of half-typed values, is read as absent.
+         */
+        fun ofDiscriminators(branches: List<JsonSchema?>, value: KsonValue, authoring: List<Location> = emptyList()) =
+            narrow(branches, value, onlyDiscriminators = true, authoring)
 
         private fun narrow(
             branches: List<JsonSchema?>,

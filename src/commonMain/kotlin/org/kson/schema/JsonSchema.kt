@@ -29,6 +29,13 @@ sealed interface JsonSchema: Validator {
 
   override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) =
     SchemaEvaluator().evaluate(this, ksonValue).report(messageSink)
+
+  /**
+   * Reports to [messageSink] what is wrong with [ksonValue] that no more input in [authoring] can put right, for a
+   * value that more input there may still change, such as the part of a document that parsed
+   */
+  fun validateUnfinished(ksonValue: KsonValue, messageSink: MessageSink, authoring: List<AuthoringRegion>) =
+    SchemaEvaluator(authoring).evaluate(this, ksonValue).reportUnfinished(messageSink)
 }
 
 /**

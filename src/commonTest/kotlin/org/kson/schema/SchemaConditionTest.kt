@@ -5,8 +5,10 @@ import org.kson.parser.MessageSink
 import org.kson.parser.messages.MessageType
 import org.kson.schema.DecisionTestSupport.condition
 import org.kson.schema.DecisionTestSupport.evaluate
+import org.kson.schema.DecisionTestSupport.partialValue
 import org.kson.schema.DecisionTestSupport.rulesOutBranch
 import org.kson.schema.DecisionTestSupport.schema
+import org.kson.schema.DecisionTestSupport.syntaxErrorsIn
 import org.kson.schema.DecisionTestSupport.value
 import org.kson.validation.SourceContext
 import org.kson.value.KsonList
@@ -88,6 +90,21 @@ class SchemaConditionTest {
         val typed = listOf("kind", "size").map { AuthoringRegion(document.propertyLookup.getValue(it).location) }
         assertEquals(Decision.NO_MATCH, evaluate(pinned, document, typed.take(1)).condition, "size still contradicts")
         assertEquals(Decision.UNDECIDED, evaluate(pinned, document, typed).condition)
+    }
+
+    /** A key typed after a plain object may still add to it, but not to the delimited object it ends with */
+    @Test
+    fun aRegionAfterAPlainObjectLeavesWhatItHoldsUndecided() {
+        val source = "size: small\nshape: { kind: dog }\nco"
+        val document = partialValue(source)
+        val keyTypedAfter = listOf(AuthoringRegion(syntaxErrorsIn(source).single(), continues = document.location))
+
+        val wholeObject = schema("const: { size: small, shape: { kind: dog }, color: red }")
+        assertEquals(Decision.NO_MATCH, condition(wholeObject, document))
+        assertEquals(Decision.UNDECIDED, evaluate(wholeObject, document, keyTypedAfter).condition)
+
+        val shape = schema("properties: { shape: { const: { kind: dog, color: red } } }")
+        assertEquals(Decision.NO_MATCH, evaluate(shape, document, keyTypedAfter).condition)
     }
 
     @Test
