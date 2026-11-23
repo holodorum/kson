@@ -5,7 +5,7 @@ import org.kson.parser.LoggedMessage
 import org.kson.parser.messages.MessageType
 
 internal class MaxPropertiesValidator(private val maxProperties: Long) : JsonObjectValidator() {
-    override val whenUnfinished = WhenUnfinished.VERDICT
+    override val whenUnfinished = WhenUnfinished.SETTLED
 
     override fun objectFailures(node: KsonObject): List<LoggedMessage> {
         val actualNumProperties = node.propertyMap.size

@@ -6,7 +6,7 @@ import org.kson.parser.messages.MessageType
 
 internal class MinLengthValidator(private val minLength: Long) : JsonStringValidator() {
     // a half-typed string hasn't reached its minimum yet — incompleteness, not a contradiction
-    override val whenUnfinished = WhenUnfinished.REPAIRABLE
+    override val whenUnfinished = WhenUnfinished.REPAIRABLE_VERDICT
 
     override fun stringFailures(node: KsonString): List<LoggedMessage> {
         val actualLength = countCodePoints(node.value)

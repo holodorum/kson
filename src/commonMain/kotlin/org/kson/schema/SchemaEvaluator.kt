@@ -30,17 +30,29 @@ import org.kson.value.KsonList
 import org.kson.value.KsonObject
 import org.kson.value.KsonValue
 
-/** Evaluates compiled schemas against instances, recording what each keyword finds */
-internal object SchemaEvaluator {
+/**
+ * Evaluates compiled schemas against instances, recording what each keyword finds
+ *
+ * @param authoring The regions of the document where more input may still go.  Only the decisions of the evaluations
+ *   read them.
+ */
+internal class SchemaEvaluator(private val authoring: List<AuthoringRegion> = emptyList()) {
     /** The record of [schema] evaluated against [instance] */
     fun evaluate(schema: JsonSchema, instance: KsonValue): Evaluation = when (schema) {
         is JsonBooleanSchema -> Evaluation(
             schema,
             instance,
-            if (schema.valid) emptyList() else listOf(asserted(FalseSchemaAssertion, instance))
+            if (schema.valid) emptyList() else listOf(asserted(FalseSchemaAssertion, instance)),
+            this
         )
-        is JsonObjectSchema -> Evaluation(schema, instance, steps(schema, instance))
+        is JsonObjectSchema -> Evaluation(schema, instance, steps(schema, instance), this)
     }
+
+    /** Whether [value] lies inside one of [authoring]: it is being typed, so it decides nothing yet */
+    fun isTyped(value: KsonValue): Boolean = authoring.any { value.location in it.location }
+
+    /** Whether one of [authoring] lies inside [value], so that typing can still change [value] */
+    fun holdsTyped(value: KsonValue): Boolean = authoring.any { it.mayChange(value.location) }
 
     private fun steps(schema: JsonObjectSchema, instance: KsonValue): List<Step> {
         val steps = ArrayList<Step>(schema.keywords.size + 1)
@@ -183,7 +195,7 @@ private class LazyEvaluations(override val size: Int, private val evaluateAt: (I
 
 /** What a `false` schema asserts: that no value is valid */
 private object FalseSchemaAssertion : SchemaAssertion {
-    override val whenUnfinished = WhenUnfinished.VERDICT
+    override val whenUnfinished = WhenUnfinished.SETTLED
 
     override fun failures(value: KsonValue): List<LoggedMessage> =
         listOf(LoggedMessage(value.location, MessageType.SCHEMA_FALSE_SCHEMA_ERROR.create()))

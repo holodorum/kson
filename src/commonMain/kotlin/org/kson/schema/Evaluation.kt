@@ -2,19 +2,64 @@ package org.kson.schema
 
 import org.kson.parser.LoggedMessage
 import org.kson.schema.validators.SchemaAssertion
+import org.kson.schema.validators.WhenUnfinished
+import org.kson.schema.validators.areItemsUnique
 import org.kson.validation.ValidationMode
+import org.kson.value.KsonList
 import org.kson.value.KsonObjectProperty
 import org.kson.value.KsonValue
+
+/**
+ * What a schema decides about an instance in a document that may not be finished, as [Evaluation.condition] and
+ * [Evaluation.branch] ask: [UNDECIDED] where the document as it stands doesn't decide
+ */
+internal enum class Decision {
+    MATCH, NO_MATCH, UNDECIDED;
+
+    companion object {
+        /** [MATCH] if a check [holds], else [NO_MATCH] */
+        fun of(holds: Boolean): Decision = if (holds) MATCH else NO_MATCH
+
+        /** The decision of a check that more input can still satisfy, so that failing it decides nothing yet */
+        fun repairable(holds: Boolean): Decision = if (holds) MATCH else UNDECIDED
+
+        /**
+         * Whether all of [decisions] hold: [NO_MATCH] if any is, else [UNDECIDED] if any is, else [MATCH].  Reads
+         * [decisions] only up to the first [NO_MATCH].
+         */
+        fun all(decisions: Sequence<Decision>): Decision {
+            var undecided = false
+            for (decision in decisions) {
+                if (decision == NO_MATCH) return NO_MATCH
+                if (decision == UNDECIDED) undecided = true
+            }
+            return if (undecided) UNDECIDED else MATCH
+        }
+    }
+}
+
+/** Which of an evaluation's two decisions a step reads from the evaluations it combines */
+internal enum class Question { CONDITION, BRANCH }
 
 /**
  * The record of [schema] evaluated against [instance]: a [Step] for each of the schema's keywords that applies to a value
  * of the instance's type, in the order validation applies them, going on past a `type` the instance fails.  A subschema
  * that validation may not need, such as an `anyOf` branch after one that passes, is evaluated when first read.
+ *
+ * [condition] and [branch] decide about a document that may not be finished, in which [evaluator] knows the regions
+ * being typed.  Each is worked out when first read, and validation reads neither.
  */
-internal class Evaluation(val schema: JsonSchema, val instance: KsonValue, val steps: List<Step>) {
+internal class Evaluation(
+    val schema: JsonSchema,
+    val instance: KsonValue,
+    val steps: List<Step>,
+    val evaluator: SchemaEvaluator
+) {
     // worked out when first read, as validation reads only some of them
     private var validCache: Boolean? = null
     private var partialOkCache: Boolean? = null
+    private var conditionCache: Decision? = null
+    private var branchCache: Decision? = null
 
     /** Whether [instance] is valid against [schema] as a finished document */
     val valid: Boolean
@@ -23,6 +68,30 @@ internal class Evaluation(val schema: JsonSchema, val instance: KsonValue, val s
     /** Whether [ValidationMode.PARTIAL] validation finds nothing wrong with [instance] */
     val partialOk: Boolean
         get() = partialOkCache ?: steps.all { it.partialOk }.also { partialOkCache = it }
+
+    /**
+     * Whether [instance] passes [schema], as an `if` asks of its condition: [Decision.UNDECIDED] while [instance] is
+     * being typed, and otherwise what [steps] decide together
+     */
+    val condition: Decision
+        get() = conditionCache ?: decide(Question.CONDITION).also { conditionCache = it }
+
+    /** Whether a union could still mean [schema] as its branch for [instance]: not if this is [Decision.NO_MATCH] */
+    val branch: Decision
+        get() = branchCache ?: decide(Question.BRANCH).also { branchCache = it }
+
+    /** The decision that [question] asks for */
+    fun decision(question: Question): Decision = when (question) {
+        Question.CONDITION -> condition
+        Question.BRANCH -> branch
+    }
+
+    private fun decide(question: Question): Decision =
+        if (evaluator.isTyped(instance)) {
+            Decision.UNDECIDED
+        } else {
+            Decision.all(steps.asSequence().map { it.decision(question, this) })
+        }
 }
 
 /** What one keyword of a schema found in the instance */
@@ -32,18 +101,55 @@ internal sealed interface Step {
 
     /** Whether [ValidationMode.PARTIAL] validation finds nothing wrong with the keyword */
     val partialOk: Boolean
+
+    /**
+     * What the keyword decides about the instance of [evaluation], the record this step belongs to, reading the
+     * decision [question] asks for from the evaluations the keyword combines.  Unless a step says otherwise, its
+     * keyword decides nothing.
+     */
+    fun decision(question: Question, evaluation: Evaluation): Decision = Decision.UNDECIDED
 }
 
 /** The [failures] that [assertion] found */
 internal class Asserted(val assertion: SchemaAssertion, val failures: List<LoggedMessage>) : Step {
     override val valid: Boolean get() = failures.isEmpty()
     override val partialOk: Boolean get() = valid || !assertion.whenUnfinished.reportedIn(ValidationMode.PARTIAL)
+
+    override fun decision(question: Question, evaluation: Evaluation): Decision {
+        val holds = failures.isEmpty()
+        return when (assertion.whenUnfinished) {
+            WhenUnfinished.VERDICT -> verdict(holds, evaluation)
+            WhenUnfinished.SETTLED -> Decision.of(holds)
+            WhenUnfinished.REPAIRABLE -> Decision.repairable(holds)
+            WhenUnfinished.REPAIRABLE_VERDICT -> if (holds) verdict(holds = true, evaluation) else Decision.UNDECIDED
+            WhenUnfinished.UNIQUE_ITEMS -> when {
+                !holds && !areItemsUnique(itemsNotTyped(evaluation)) -> Decision.NO_MATCH
+                else -> verdict(holds, evaluation)
+            }
+        }
+    }
+
+    /** Whether the assertion [holds], unless the value it checks holds the scalar being typed */
+    private fun verdict(holds: Boolean, evaluation: Evaluation): Decision {
+        val checked = assertion.checkedValue(evaluation.instance)
+        val typing = checked != null && evaluation.evaluator.holdsTyped(checked)
+        return if (typing) Decision.UNDECIDED else Decision.of(holds)
+    }
+
+    /** The items of the list the assertion checks that don't hold the scalar being typed */
+    private fun itemsNotTyped(evaluation: Evaluation): List<KsonValue> {
+        val list = assertion.checkedValue(evaluation.instance) as? KsonList ?: return emptyList()
+        return list.elements.filterNot(evaluation.evaluator::holdsTyped)
+    }
 }
 
 /** `allOf`: the evaluation of each of its [members] that compiles */
 internal class AllOf(val members: List<Evaluation>) : Step {
     override val valid: Boolean get() = members.all { it.valid }
     override val partialOk: Boolean get() = members.all { it.partialOk }
+
+    override fun decision(question: Question, evaluation: Evaluation): Decision =
+        Decision.all(members.asSequence().map { it.decision(question) })
 }
 
 /**
@@ -191,4 +297,8 @@ internal class SchemaDependency(val requiredBy: KsonObjectProperty, val evaluati
 internal class Ref(val target: Evaluation?, val unresolved: List<LoggedMessage>) : Step {
     override val valid: Boolean get() = target?.valid ?: unresolved.isEmpty()
     override val partialOk: Boolean get() = target?.partialOk ?: unresolved.isEmpty()
+
+    // without a schema to apply there is nothing to decide by, so a cycle or a missing target rules nothing out
+    override fun decision(question: Question, evaluation: Evaluation): Decision =
+        target?.decision(question) ?: Decision.UNDECIDED
 }

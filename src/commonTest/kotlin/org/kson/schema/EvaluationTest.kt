@@ -30,7 +30,7 @@ class EvaluationTest {
         val messageSink = MessageSink()
         val schema = SchemaParser.parseSchemaRoot(IndexedSchemaDocuments(SchemaDocument(value(schemaSource))), messageSink)
         assertEquals(schemaErrors, messageSink.loggedMessages().map { it.message.type }, "errors compiling the schema")
-        return SchemaEvaluator.evaluate(assertNotNull(schema), value(instanceSource))
+        return SchemaEvaluator().evaluate(assertNotNull(schema), value(instanceSource))
     }
 
     private fun reported(evaluation: Evaluation, mode: ValidationMode = ValidationMode.FULL): List<MessageType> =

@@ -9,6 +9,7 @@ import org.kson.parser.messages.MessageType
 import org.kson.validation.SourceContext
 import org.kson.validation.ValidationMode
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -35,6 +36,7 @@ interface JsonSchemaTest {
             coreCompileConfig = CoreCompileConfig(schemaJson = jsonSchema, sourceContext = sourceContext)
         )
         assertRecordPassesExactlyWhenItReportsNothing(jsonSchema, ksonSource, message)
+        assertDecisionsAgreeWithValidity(jsonSchema, ksonSource, message)
         // accepted as valid if and only if we parsed without error
         val acceptedAsValid = parseResult.messages.isEmpty()
 
@@ -65,6 +67,7 @@ interface JsonSchemaTest {
         )
 
         assertRecordPassesExactlyWhenItReportsNothing(jsonSchema, ksonSource, message)
+        assertDecisionsAgreeWithValidity(jsonSchema, ksonSource, message)
         assertTrue(
             parseResult.messages.isNotEmpty(),
             listOfNotNull("Expected schema validation errors but got none", message).joinToString(": ")
@@ -152,7 +155,7 @@ interface JsonSchemaTest {
      */
     private fun assertRecordPassesExactlyWhenItReportsNothing(schema: JsonSchema, ksonSource: String, message: String?) {
         val value = KsonCore.parseToAst(ksonSource.trimIndent()).ksonValue ?: return
-        val evaluation = SchemaEvaluator.evaluate(schema, value)
+        val evaluation = SchemaEvaluator().evaluate(schema, value)
         for (mode in ValidationMode.entries) {
             val reported = MessageSink().also { evaluation.report(it, mode) }.loggedMessages()
             assertEquals(
@@ -161,6 +164,20 @@ interface JsonSchemaTest {
                 listOfNotNull("Whether the record passes in $mode", message).joinToString(": ")
             )
         }
+    }
+
+    /**
+     * Checks that what the record of [ksonSource] against [schema] decides, with nothing being typed, agrees with its
+     * validity: a value that matches is valid, and one that doesn't match or is ruled out as a branch isn't
+     */
+    private fun assertDecisionsAgreeWithValidity(schema: JsonSchema, ksonSource: String, message: String?) {
+        val value = KsonCore.parseToAst(ksonSource.trimIndent()).ksonValue ?: return
+        val evaluation = SchemaEvaluator().evaluate(schema, value)
+        val context = listOfNotNull("Whether the decisions agree with validity", message).joinToString(": ")
+        if (evaluation.condition != Decision.UNDECIDED) {
+            assertEquals(evaluation.condition == Decision.MATCH, evaluation.valid, context)
+        }
+        if (evaluation.branch == Decision.NO_MATCH) assertFalse(evaluation.valid, context)
     }
 
     /** The schema [source] holds, indexed with the documents it references, loaded from [externalSchemaSources] */

@@ -2,10 +2,14 @@ package org.kson.schema.validators
 
 import org.kson.KsonCore
 import org.kson.parser.messages.MessageType
+import org.kson.value.EmbedBlock
+import org.kson.value.KsonList
 import org.kson.value.KsonValue
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertSame
 
 class SchemaAssertionTest {
     private fun value(source: String): KsonValue = assertNotNull(KsonCore.parseToAst(source).ksonValue, source)
@@ -50,6 +54,20 @@ class SchemaAssertionTest {
         )
         for (other in listOf("a", "1", "[1]", "true", "null")) {
             assertEquals(emptyList(), failureTypes(minProperties, other), other)
+        }
+    }
+
+    @Test
+    fun anAssertionChecksTheValueOfItsTypeAndNothingInAValueOfAnotherType() {
+        val embed = value(embedBlock) as EmbedBlock
+        val list = value("[1]") as KsonList
+
+        assertSame(embed.embedContent, MaxLengthValidator(3).checkedValue(embed))
+        assertSame(list, MinItemsValidator(2).checkedValue(list))
+        assertEquals(embed.asKsonObject(), MinPropertiesValidator(3).checkedValue(embed))
+        assertSame(embed, ConstValidator(list).checkedValue(embed))
+        for (assertion in listOf(MinimumValidator(5.0), MinItemsValidator(2), MaxLengthValidator(3))) {
+            assertNull(assertion.checkedValue(value("a: 1")), assertion::class.simpleName)
         }
     }
 
