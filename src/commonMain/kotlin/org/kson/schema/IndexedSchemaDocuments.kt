@@ -17,18 +17,22 @@ data class SchemaDocument(val value: KsonValue, val retrievalUri: UriReference? 
  * Indexes the schemas in [root] and [additionalDocuments] by retrieval URI and `$id`, to resolve `$ref`s among them.
  * It fetches no documents: [missingDocumentUris] lists those still needed.
  *
+ * Each document is read in the draft its `$schema` names, or else in [root]'s draft.  Only a document's top-level
+ * `$schema` is read.
+ *
  * @param root the root schema document, which may have no retrieval URI
  * @param additionalDocuments the documents [root] references, directly or through each other
- * @param draft the draft used to interpret the documents, with its meta-schemas indexed alongside them
+ * @param drafts the drafts a `$schema` can name, with their meta-schemas indexed alongside the documents.  [root] is
+ *   read in the first when its `$schema` names none.
  * @throws IllegalArgumentException if a retrieval URI in [additionalDocuments] is missing, empty or fragment-only
  */
 class IndexedSchemaDocuments internal constructor(
     val root: SchemaDocument,
     additionalDocuments: List<SchemaDocument>,
-    private val draft: SchemaDraft
+    private val drafts: List<SchemaDraft>
 ) {
     constructor(root: SchemaDocument, additionalDocuments: List<SchemaDocument> = emptyList()) :
-        this(root, additionalDocuments, SchemaDraft.DRAFT_7)
+        this(root, additionalDocuments, listOf(SchemaDraft.DRAFT_7, SchemaDraft.DRAFT_2020_12))
 
     /** A `$ref`'s value and the base URI it resolves against */
     private data class Reference(val ref: String, val baseUri: UriReference) {
@@ -100,6 +104,8 @@ class IndexedSchemaDocuments internal constructor(
     private val documents: List<SchemaDocument>
     private val index: Index
 
+    private val rootDraft: SchemaDraft = root.declaredDraft() ?: drafts.first()
+
     /** The base URI [root]'s value is read under: its retrieval URI without a fragment, or else empty */
     val rootBaseUri: UriReference = root.initialBaseUri
 
@@ -116,7 +122,7 @@ class IndexedSchemaDocuments internal constructor(
         require(additionalDocuments.all { it.initialBaseUri.toString().isNotEmpty() }) {
             "Each additional schema document needs the URI it was retrieved from"
         }
-        documents = draft.metaSchemas() + root + additionalDocuments
+        documents = drafts.flatMap { it.metaSchemas() } + root + additionalDocuments
         index = indexUntilReferencesSettle()
     }
 
@@ -247,7 +253,14 @@ class IndexedSchemaDocuments internal constructor(
     }
 
     private fun documentSchema(document: SchemaDocument): SchemaNode =
-        SchemaNode(document.value, document.initialBaseUri, draft, this)
+        SchemaNode(document.value, document.initialBaseUri, document.declaredDraft() ?: rootDraft, this)
+
+    /** The draft among the [drafts] whose meta-schema this document's `$schema` names, if any */
+    private fun SchemaDocument.declaredDraft(): SchemaDraft? {
+        val schemaUri = (value as? KsonObject)?.propertyLookup?.get($$"$schema") as? KsonString ?: return null
+        val metaSchemaUri = UriReference.parse(schemaUri.value).withoutEmptyFragment()
+        return drafts.find { it.metaSchemaUri == metaSchemaUri }
+    }
 
     /** Returns the value at [place], or null if there is none. */
     private fun valueAt(place: Place): KsonValue? =
