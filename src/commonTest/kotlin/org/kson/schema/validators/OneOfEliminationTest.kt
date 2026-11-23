@@ -4,8 +4,6 @@ import org.kson.parser.Coordinates
 import org.kson.parser.Location
 import org.kson.parser.messages.MessageType.*
 import org.kson.schema.JsonSchemaTest
-import org.kson.validation.SourceContext
-import org.kson.validation.ValidationMode
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -366,30 +364,6 @@ class OneOfEliminationTest : JsonSchemaTest {
     }
 
     /**
-     * In [ValidationMode.PARTIAL] even this optional pin eliminates, yet a lone branch keeps its own errors.
-     */
-    @Test
-    fun testOneOfSingleBranchKeepsItsOwnErrorsInPartialMode() {
-        val errors = assertKsonSchemaErrors(
-            """
-                kind: "B"
-            """.trimIndent(),
-            """
-                oneOf:
-                  - properties:
-                      kind:
-                        const: A
-            """.trimIndent(),
-            listOf(
-                SCHEMA_VALUE_NOT_EQUAL_TO_CONST
-            ),
-            sourceContext = SourceContext(mode = ValidationMode.PARTIAL)
-        )
-
-        assertEquals("Value must be exactly equal to \"A\"", errors[0].message.toString())
-    }
-
-    /**
      * No survivor, yet no value every branch rejects: nothing narrows.
      */
     @Test
@@ -721,49 +695,5 @@ class OneOfEliminationTest : JsonSchemaTest {
         assertEquals("Value must be one of: ", errors[0].message.toString())
         assertEquals("Missing required properties: foo", errors[1].message.toString())
         assertListings(errors[0], SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
-    }
-
-    @Test
-    fun testOneOfPartialModeEliminatesContradictedBranch() {
-        assertKsonSchemaErrors(
-            """
-                kind: "A"
-                params:
-                  alpha: 5
-            """.trimIndent(),
-            """
-                oneOf:
-                  - properties:
-                      kind:
-                        const: A
-                        .
-                      params:
-                        type: object
-                        properties:
-                          alpha:
-                            type: string
-                            .
-                          .
-                        required:
-                          - alpha
-                        .
-                      .
-                    required:
-                      - kind
-                      =
-
-                  - properties:
-                      kind:
-                        const: B
-                        .
-                      .
-                    required:
-                      - kind
-            """.trimIndent(),
-            listOf(
-                SCHEMA_VALUE_TYPE_MISMATCH
-            ),
-            sourceContext = SourceContext(mode = ValidationMode.PARTIAL)
-        )
     }
 }

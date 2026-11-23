@@ -6,15 +6,12 @@ import org.kson.parser.LoggedMessage
 import org.kson.parser.MessageSink
 import org.kson.parser.RelatedMessages
 import org.kson.parser.messages.Message
-import org.kson.parser.messages.MessageType
 import org.kson.parser.messages.MessageType.SCHEMA_OTHER_SUB_SCHEMA_ERRORS
 import org.kson.parser.messages.MessageType.SCHEMA_SUB_SCHEMA_ERRORS
 import org.kson.parser.messages.withoutSchemaTitle
 import org.kson.schema.JsonObjectSchema
 import org.kson.schema.JsonSchema
 import org.kson.schema.Pins
-import org.kson.validation.SourceContext
-import org.kson.validation.ValidationMode
 
 /**
  * Reports a document that matched no branch of a `oneOf` / `anyOf`, led by the branches that
@@ -26,56 +23,39 @@ import org.kson.validation.ValidationMode
  *    not every branch knows, or all of them if none do.  A branch *knows* a property it declares or
  *    requires, read through `$ref` and `allOf` by [JsonObjectSchema.knownProperties].
  *
- * Only discriminators decide in [ValidationMode.FULL] ([Pins.ofDiscriminators]), as a
- * lone optional pin is more likely a setting than a choice of branch.  That is a heuristic: a shared
- * optional setting qualifies too.  In [ValidationMode.PARTIAL] all pins decide
- * ([Pins.ofAll]), which can move the report from the object holding a half-typed
- * value onto the value itself.
+ * Only discriminators decide ([Pins.ofDiscriminators]), as a lone optional pin is more likely a
+ * setting than a choice of branch.  That is a heuristic: a shared optional setting qualifies too.
  *
  * Every branch leads for a non-object document.
  *
- * Narrowing is a heuristic, so in [ValidationMode.FULL] it only orders the report: the leading
- * branches come first and every other branch is still listed.  A [ValidationMode.PARTIAL] report
- * stays narrow, keeping a half-typed value's error on the value.  At least one error is always
- * emitted.
+ * Narrowing is a heuristic, so it only orders the report: the leading branches come first and every
+ * other branch is still listed.  At least one error is always emitted.
  *
- * A [ValidationMode.FULL] report lists the branches in [LoggedMessage.related] listings of one error, not in errors of
- * their own: the no-match error when nothing is reported separately or the leading branches have errors besides, and
- * otherwise the first error reported separately.
+ * The report lists the branches in [LoggedMessage.related] listings of one error, not in errors of their own: the
+ * no-match error when nothing is reported separately or the leading branches have errors besides, and otherwise the
+ * first error reported separately.
  */
 internal fun reportUnionMatchFailure(
     branches: List<JsonSchema>,
     ksonValue: KsonValue,
     messageSink: MessageSink,
     matchAttemptMessageSinks: List<LabelledMessageSink>,
-    noMatchMessage: Message,
-    sourceContext: SourceContext
+    noMatchMessage: Message
 ) {
     // Find the branches the document most likely meant, or an enum error when no branch accepts a
     // pinned value
     val enumErrors = MessageSink()
-    val leading = leadingBranches(branches, ksonValue, sourceContext.mode, enumErrors)
+    val leading = leadingBranches(branches, ksonValue, enumErrors)
         .map { matchAttemptMessageSinks[it] }
 
     // Errors all the likely branches agree on are reported once, right where they occur
-    val shared = errorsSharedBy(leading, sourceContext.mode)
+    val shared = errorsSharedBy(leading)
     val reportedSeparately = enumErrors.loggedMessages().toSet() + shared.reported
     reportedSeparately.forEach { messageSink.log(it) }
     // the errors reported separately, also as each branch logged them
     val alreadyReported = reportedSeparately + shared.logged
 
     val anchor = ksonValue.location.trimToFirstLine()
-    fun listing(heading: MessageType, subSchemas: List<LabelledMessageSink>) =
-        messageSink.error(anchor, heading.create(subSchemaErrorSummary(subSchemas, emptySet())))
-
-    // A draft report stays short
-    if (sourceContext.mode == ValidationMode.PARTIAL) {
-        if (reportedSeparately.isEmpty()) {
-            messageSink.error(anchor, noMatchMessage)
-            listing(SCHEMA_SUB_SCHEMA_ERRORS, leading)
-        }
-        return
-    }
 
     // Then whatever else the likely branches complain about.  A union without branches only gets its no-match error.
     val leadingHaveUnreportedErrors = leading.any { (it.messageSink.loggedMessages() - alreadyReported).isNotEmpty() }
@@ -98,12 +78,12 @@ internal fun reportUnionMatchFailure(
 /**
  * Finds the errors that every one of [subSchemas] logged.  Several sub-schemas share an error whichever schema each
  * names in it, as they are compared without that title, and it is reported once: as they logged it if it reads the
- * same in each, and otherwise without the title.  A single sub-schema's errors, and those of a
- * [ValidationMode.PARTIAL] report, are compared and reported as logged.  A shared error keeps the listings that explain
- * it in each sub-schema, and each such listing names the sub-schema it was found in.
+ * same in each, and otherwise without the title.  A single sub-schema's errors are compared and reported as logged.  A
+ * shared error keeps the listings that explain it in each sub-schema, and each such listing names the sub-schema it was
+ * found in.
  */
-private fun errorsSharedBy(subSchemas: List<LabelledMessageSink>, mode: ValidationMode): SharedErrors {
-    val withoutTitles = mode == ValidationMode.FULL && subSchemas.size > 1
+private fun errorsSharedBy(subSchemas: List<LabelledMessageSink>): SharedErrors {
+    val withoutTitles = subSchemas.size > 1
     fun LoggedMessage.compared() = if (withoutTitles) copy(message = message.withoutSchemaTitle()) else this
     val shared = subSchemas.map { subSchema -> subSchema.messageSink.loggedMessages().map { it.compared() }.toSet() }
         .reduceOrNull { shared, next -> shared intersect next } ?: return SharedErrors(emptySet(), emptySet())
@@ -130,19 +110,13 @@ private class SharedErrors(val reported: Set<LoggedMessage>, val logged: Set<Log
 private fun leadingBranches(
     branches: List<JsonSchema>,
     ksonValue: KsonValue,
-    mode: ValidationMode,
     enumErrors: MessageSink
 ): List<Int> {
     if (ksonValue !is KsonObject) {
         return branches.indices.toList()
     }
     val document = ksonValue.propertyLookup
-    val pins = if (mode == ValidationMode.FULL) {
-        Pins.ofDiscriminators(branches, ksonValue)
-    } else {
-        Pins.ofAll(branches, ksonValue)
-    }
-    return when (pins) {
+    return when (val pins = Pins.ofDiscriminators(branches, ksonValue)) {
         is Pins.None -> {
             pins.rejected.forEach { (property, allowedValues) ->
                 reportEnumValueNotAllowed(document.getValue(property), enumErrors, allowedValues)

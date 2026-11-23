@@ -1,7 +1,6 @@
 package org.kson.schema.validators
 
 import org.kson.parser.LoggedMessage
-import org.kson.validation.ValidationMode
 import org.kson.value.*
 
 /** A keyword that checks the instance itself, such as `minimum` or `required` */
@@ -35,7 +34,7 @@ internal enum class WhenUnfinished {
 
     /**
      * A pass stands, but more input can still satisfy a failure, as a missing required property can still be typed,
-     * so a failure only says the document is unfinished.  [ValidationMode.PARTIAL] validation doesn't report it.
+     * so a failure only says the document is unfinished
      */
     REPAIRABLE,
 
@@ -49,11 +48,7 @@ internal enum class WhenUnfinished {
      * `uniqueItems`: two equal items that don't hold the scalar being typed fail it however the document is finished.
      * Otherwise the outcome is a [VERDICT].
      */
-    UNIQUE_ITEMS;
-
-    /** Whether validating in [mode] reports a failure */
-    fun reportedIn(mode: ValidationMode): Boolean =
-        mode == ValidationMode.FULL || (this != REPAIRABLE && this != REPAIRABLE_VERDICT)
+    UNIQUE_ITEMS
 }
 
 /** The object that object keywords read in [value]: [value] itself, the object view of an embed block, or none */

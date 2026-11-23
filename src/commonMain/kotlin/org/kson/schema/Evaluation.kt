@@ -5,7 +5,6 @@ import org.kson.schema.validators.RefValidator
 import org.kson.schema.validators.SchemaAssertion
 import org.kson.schema.validators.WhenUnfinished
 import org.kson.schema.validators.areItemsUnique
-import org.kson.validation.ValidationMode
 import org.kson.value.KsonList
 import org.kson.value.KsonObject
 import org.kson.value.KsonObjectProperty
@@ -103,17 +102,12 @@ class Evaluation internal constructor(
 ) {
     // worked out when first read, as validation reads only some of them
     private var validCache: Boolean? = null
-    private var partialOkCache: Boolean? = null
     private var conditionCache: Decision? = null
     private var branchCache: Decision? = null
 
     /** Whether [instance] is valid against [schema] as a finished document */
     internal val valid: Boolean
         get() = validCache ?: steps.all { it.valid }.also { validCache = it }
-
-    /** Whether [ValidationMode.PARTIAL] validation finds nothing wrong with [instance] */
-    internal val partialOk: Boolean
-        get() = partialOkCache ?: steps.all { it.partialOk }.also { partialOkCache = it }
 
     /**
      * Whether [instance] passes [schema], as an `if` asks of its condition: [Decision.UNDECIDED] while [instance] is
@@ -169,9 +163,6 @@ sealed class Step {
     /** Whether the keyword holds for a finished document */
     internal abstract val valid: Boolean
 
-    /** Whether [ValidationMode.PARTIAL] validation finds nothing wrong with the keyword */
-    internal abstract val partialOk: Boolean
-
     /**
      * What the keyword decides about the instance of [evaluation], the record this step belongs to, reading the
      * decision [question] asks for from the evaluations the keyword combines
@@ -182,7 +173,6 @@ sealed class Step {
 /** The [failures] that [assertion] found */
 internal class Asserted(val assertion: SchemaAssertion, val failures: List<LoggedMessage>) : Step() {
     override val valid: Boolean get() = failures.isEmpty()
-    override val partialOk: Boolean get() = valid || !assertion.whenUnfinished.reportedIn(ValidationMode.PARTIAL)
 
     override fun decision(question: Question, evaluation: Evaluation): Decision {
         val holds = failures.isEmpty()
@@ -223,7 +213,6 @@ class AllOf internal constructor(private val declared: List<Evaluation?>) : Step
     internal val members: List<Evaluation> = declared.filterNotNull()
 
     override val valid: Boolean get() = members.all { it.valid }
-    override val partialOk: Boolean get() = members.all { it.partialOk }
 
     /** The evaluation of the member at [index] in the `allOf` list, or null if the member doesn't compile */
     fun memberAt(index: Int): Evaluation? = declared[index]
@@ -252,9 +241,6 @@ class Union internal constructor(
     internal val keyword: String get() = if (exclusive) "oneOf" else "anyOf"
 
     override val valid: Boolean get() = if (exclusive) branches.count { it.valid } == 1 else branches.any { it.valid }
-
-    // a half-typed document may match several `oneOf` branches until the disambiguating value is typed
-    override val partialOk: Boolean get() = branches.any { it.partialOk }
 
     /**
      * The indices in the `anyOf` or `oneOf` list of the branches the author could still mean, in order.  The pins in
@@ -299,9 +285,6 @@ internal class Not(private val negation: Lazy<Evaluation>) : Step() {
 
     override val valid: Boolean get() = !negated.valid
 
-    // a half-typed value that satisfies the subschema may still diverge from it once finished
-    override val partialOk: Boolean get() = true
-
     // a value that satisfies the subschema now may still diverge from it once finished, so a `not` never rules a
     // branch out
     override fun decision(question: Question, evaluation: Evaluation): Decision = when (question) {
@@ -322,25 +305,10 @@ class Conditional internal constructor(
     val then: Evaluation? get() = thenOutcome?.value
     val otherwise: Evaluation? get() = elseOutcome?.value
 
-    override val valid: Boolean get() = outcomeIn(ValidationMode.FULL)?.valid ?: true
-    override val partialOk: Boolean get() = outcomeIn(ValidationMode.PARTIAL)?.partialOk ?: true
+    override val valid: Boolean get() = appliedOutcome?.valid ?: true
 
-    /** The outcome that validating in [mode] applies, or null if that outcome isn't declared */
-    internal fun outcomeIn(mode: ValidationMode): Evaluation? = when (mode) {
-        ValidationMode.FULL -> if (condition.valid) then else otherwise
-        ValidationMode.PARTIAL -> partialOutcome()
-    }
-
-    /**
-     * As for a finished document, except where the condition holds only because partial validation skips a check such
-     * as `required`: such a value gets the `else` too, provided the `else` finds nothing wrong with it or is missing.
-     */
-    private fun partialOutcome(): Evaluation? = when {
-        !condition.partialOk -> otherwise
-        condition.valid -> then
-        otherwise?.partialOk != false -> otherwise
-        else -> then
-    }
+    /** The outcome that validation applies: [then] if [condition] is valid, else [otherwise]; null if not declared */
+    internal val appliedOutcome: Evaluation? get() = if (condition.valid) then else otherwise
 
     /**
      * Reads the [condition] by its [Evaluation.condition], whatever [question] asks, and the outcome it picks by
@@ -383,9 +351,6 @@ internal class Properties(
     override val valid: Boolean
         get() = rejected.isEmpty() && declared.all { it.valid } && patterned.all { it.valid } &&
             additional.all { it.evaluation.valid }
-    override val partialOk: Boolean
-        get() = rejected.isEmpty() && declared.all { it.partialOk } && patterned.all { it.partialOk } &&
-            additional.all { it.evaluation.partialOk }
 
     override fun decision(question: Question, evaluation: Evaluation): Decision = Decision.all(sequence {
         // a property's name decides that `additionalProperties: false` rejects it, and typing its value can't
@@ -420,8 +385,6 @@ internal class Items(
     val additional: List<Evaluation>
 ) : Step() {
     override val valid: Boolean get() = rejected.isEmpty() && leading.all { it.valid } && additional.all { it.valid }
-    override val partialOk: Boolean
-        get() = rejected.isEmpty() && leading.all { it.partialOk } && additional.all { it.partialOk }
 
     override fun decision(question: Question, evaluation: Evaluation): Decision = Decision.all(sequence {
         if (rejected.isNotEmpty()) yield(Decision.NO_MATCH)
@@ -440,9 +403,6 @@ internal class Items(
 internal class Contains(val items: List<Evaluation>) : Step() {
     override val valid: Boolean get() = items.any { it.valid }
 
-    // a half-typed array may not contain the required element yet
-    override val partialOk: Boolean get() = true
-
     // a list that has no such item yet can still come to have one
     override fun decision(question: Question, evaluation: Evaluation): Decision =
         if (items.any { it.decision(question) == Decision.MATCH }) Decision.MATCH else Decision.UNDECIDED
@@ -451,7 +411,6 @@ internal class Contains(val items: List<Evaluation>) : Step() {
 /** `propertyNames`: the evaluation of the name of each property of the object, in order */
 internal class PropertyNames(val names: List<Evaluation>) : Step() {
     override val valid: Boolean get() = names.all { it.valid }
-    override val partialOk: Boolean get() = names.all { it.partialOk }
 
     override fun decision(question: Question, evaluation: Evaluation): Decision =
         Decision.all(names.asSequence().map { it.decision(question) })
@@ -464,7 +423,6 @@ internal class PropertyNames(val names: List<Evaluation>) : Step() {
  */
 internal class Dependencies(val dependencies: List<Dependency>, private val untriggered: Boolean) : Step() {
     override val valid: Boolean get() = dependencies.all { it.valid }
-    override val partialOk: Boolean get() = dependencies.all { it.partialOk }
 
     override fun decision(question: Question, evaluation: Evaluation): Decision = Decision.all(sequence {
         if (untriggered) yield(Decision.UNDECIDED)
@@ -475,7 +433,6 @@ internal class Dependencies(val dependencies: List<Dependency>, private val untr
 /** One of `dependencies` whose property the object has */
 internal sealed interface Dependency {
     val valid: Boolean
-    val partialOk: Boolean
 
     /** What the dependency decides about the object, reading the decision [question] asks for */
     fun decision(question: Question): Decision
@@ -485,16 +442,12 @@ internal sealed interface Dependency {
 internal class RequiredDependency(val failures: List<LoggedMessage>) : Dependency {
     override val valid: Boolean get() = failures.isEmpty()
 
-    // a not-yet-typed required dependency is mere incompleteness
-    override val partialOk: Boolean get() = true
-
     override fun decision(question: Question): Decision = Decision.repairable(valid)
 }
 
 /** A schema the object must pass because it has the property [requiredBy], and the object's [evaluation] against it */
 internal class SchemaDependency(val requiredBy: KsonObjectProperty, val evaluation: Evaluation) : Dependency {
     override val valid: Boolean get() = evaluation.valid
-    override val partialOk: Boolean get() = evaluation.partialOk
 
     override fun decision(question: Question): Decision = evaluation.decision(question)
 }
@@ -512,7 +465,6 @@ class Ref internal constructor(
     internal val hidesSiblings: Boolean get() = applicator.hidesSiblings
 
     override val valid: Boolean get() = target?.valid ?: unresolved.isEmpty()
-    override val partialOk: Boolean get() = target?.partialOk ?: unresolved.isEmpty()
 
     override fun decision(question: Question, evaluation: Evaluation): Decision {
         // without a schema to apply there is nothing to decide by, so a cycle or a missing target rules nothing out

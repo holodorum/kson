@@ -4,8 +4,6 @@ import org.kson.parser.Coordinates
 import org.kson.parser.Location
 import org.kson.parser.messages.MessageType.*
 import org.kson.schema.JsonSchemaTest
-import org.kson.validation.SourceContext
-import org.kson.validation.ValidationMode
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -259,7 +257,7 @@ class AnyOfValidatorTest : JsonSchemaTest {
     }
 
     @Test
-    fun testAnyOfPartialModeNarrowsOnDiscriminatorsLikeFull() {
+    fun testAnyOfUnknownDiscriminatorListsTheBranchesUnderItsEnumError() {
         val closedUnion = """
             anyOf:
               - properties:
@@ -294,23 +292,16 @@ class AnyOfValidatorTest : JsonSchemaTest {
             params: {}
         """.trimIndent()
 
-        val fullErrors = assertKsonSchemaErrors(
+        val errors = assertKsonSchemaErrors(
             document,
             closedUnion,
             listOf(SCHEMA_ENUM_VALUE_NOT_ALLOWED)
         )
-        assertListings(fullErrors[0], SCHEMA_SUB_SCHEMA_ERRORS)
-
-        assertKsonSchemaErrors(
-            document,
-            closedUnion,
-            listOf(SCHEMA_ENUM_VALUE_NOT_ALLOWED),
-            sourceContext = SourceContext(mode = ValidationMode.PARTIAL)
-        )
+        assertListings(errors[0], SCHEMA_SUB_SCHEMA_ERRORS)
     }
 
     @Test
-    fun testAnyOfLoneOptionalPinEliminatesOnlyInPartialMode() {
+    fun testAnyOfLoneOptionalPinDoesNotEliminate() {
         val union = """
             anyOf:
               - title: Pinned
@@ -325,7 +316,7 @@ class AnyOfValidatorTest : JsonSchemaTest {
         """.trimIndent()
         val document = """mode: "f""""
 
-        val fullErrors = assertKsonSchemaErrors(
+        val errors = assertKsonSchemaErrors(
             document,
             union,
             listOf(SCHEMA_ANY_OF_VALIDATION_FAILED)
@@ -336,16 +327,7 @@ class AnyOfValidatorTest : JsonSchemaTest {
                 "    - Value must be exactly equal to \"fast\" (1:8)\n" +
                 "- Other:\n" +
                 "    - Property 'mode': Expected one of: number, but got: string (1:8)",
-            fullErrors[0].related.single().summary.toString()
+            errors[0].related.single().summary.toString()
         )
-
-        val partialErrors = assertKsonSchemaErrors(
-            document,
-            union,
-            listOf(SCHEMA_VALUE_TYPE_MISMATCH),
-            sourceContext = SourceContext(mode = ValidationMode.PARTIAL)
-        )
-        assertEquals("Property 'mode': Expected one of: number, but got: string", partialErrors[0].message.toString())
-        assertEquals(Location(Coordinates(0, 7), Coordinates(0, 8), 7, 8), partialErrors[0].location)
     }
 }

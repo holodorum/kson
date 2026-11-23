@@ -6,8 +6,6 @@ import org.kson.parser.Location
 import org.kson.parser.LoggedMessage
 import org.kson.parser.MessageSink
 import org.kson.parser.messages.MessageType
-import org.kson.validation.SourceContext
-import org.kson.validation.ValidationMode
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -18,9 +16,6 @@ import kotlin.test.assertTrue
  */
 interface JsonSchemaTest {
     /**
-     * Pass a [sourceContext] carrying [org.kson.validation.ValidationMode.PARTIAL] to exercise
-     * draft-mode validation; it defaults to a full validation.
-     *
      * @param externalSchemaSources the sources of the external schema documents [schemaJson] references, by
      *   retrieval URI
      */
@@ -28,12 +23,11 @@ interface JsonSchemaTest {
                                  schemaJson: String,
                                  shouldAcceptAsValid: Boolean,
                                  message: String? = null,
-                                 sourceContext: SourceContext = SourceContext(),
                                  externalSchemaSources: Map<String, String> = emptyMap()) {
         val jsonSchema = assertValidSchema(schemaJson, message, externalSchemaSources)
         val parseResult = KsonCore.parseToAst(
             ksonSource.trimIndent(),
-            coreCompileConfig = CoreCompileConfig(schemaJson = jsonSchema, sourceContext = sourceContext)
+            coreCompileConfig = CoreCompileConfig(schemaJson = jsonSchema)
         )
         assertRecordPassesExactlyWhenItReportsNothing(jsonSchema, ksonSource, message)
         assertDecisionsAgreeWithValidity(jsonSchema, ksonSource, message)
@@ -47,9 +41,6 @@ interface JsonSchemaTest {
     }
 
     /**
-     * Pass a [sourceContext] carrying [org.kson.validation.ValidationMode.PARTIAL] to exercise
-     * draft-mode validation; it defaults to a full validation.
-     *
      * @param externalSchemaSources the sources of the external schema documents [schemaJson] references, by
      *   retrieval URI
      */
@@ -58,12 +49,11 @@ interface JsonSchemaTest {
         schemaJson: String,
         expectedParseMessageTypes: List<MessageType>,
         message: String? = null,
-        sourceContext: SourceContext = SourceContext(),
         externalSchemaSources: Map<String, String> = emptyMap()): List<LoggedMessage> {
         val jsonSchema = assertValidSchema(schemaJson, message, externalSchemaSources)
         val parseResult = KsonCore.parseToAst(
             ksonSource.trimIndent(),
-            coreCompileConfig = CoreCompileConfig(schemaJson = jsonSchema, sourceContext = sourceContext)
+            coreCompileConfig = CoreCompileConfig(schemaJson = jsonSchema)
         )
 
         assertRecordPassesExactlyWhenItReportsNothing(jsonSchema, ksonSource, message)
@@ -108,8 +98,7 @@ interface JsonSchemaTest {
     fun validateAgainstSchemaWithErrors(
         ksonSource: String,
         schemaJson: String,
-        expectedSchemaMessageTypes: List<MessageType>,
-        sourceContext: SourceContext = SourceContext()
+        expectedSchemaMessageTypes: List<MessageType>
     ): List<LoggedMessage> {
         val schemaParseResult = KsonCore.parseSchema(schemaJson)
         assertEquals(
@@ -120,7 +109,7 @@ interface JsonSchemaTest {
         val jsonSchema = assertNotNull(schemaParseResult.jsonSchema, "Should produce a schema despite its errors")
         return KsonCore.parseToAst(
             ksonSource.trimIndent(),
-            coreCompileConfig = CoreCompileConfig(schemaJson = jsonSchema, sourceContext = sourceContext)
+            coreCompileConfig = CoreCompileConfig(schemaJson = jsonSchema)
         ).messages
     }
 
@@ -150,20 +139,18 @@ interface JsonSchemaTest {
     }
 
     /**
-     * Checks that the record of [ksonSource] against [schema] passes in each mode exactly when reading it reports
-     * nothing, which the validation reading relies on to decide what to report
+     * Checks that the record of [ksonSource] against [schema] passes exactly when reading it reports nothing, which
+     * the validation reading relies on to decide what to report
      */
     private fun assertRecordPassesExactlyWhenItReportsNothing(schema: JsonSchema, ksonSource: String, message: String?) {
         val value = KsonCore.parseToAst(ksonSource.trimIndent()).ksonValue ?: return
         val evaluation = SchemaEvaluator().evaluate(schema, value)
-        for (mode in ValidationMode.entries) {
-            val reported = MessageSink().also { evaluation.report(it, mode) }.loggedMessages()
-            assertEquals(
-                reported.isEmpty(),
-                evaluation.passes(mode),
-                listOfNotNull("Whether the record passes in $mode", message).joinToString(": ")
-            )
-        }
+        val reported = MessageSink().also { evaluation.report(it) }.loggedMessages()
+        assertEquals(
+            reported.isEmpty(),
+            evaluation.valid,
+            listOfNotNull("Whether the record passes", message).joinToString(": ")
+        )
     }
 
     /**

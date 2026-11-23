@@ -5,36 +5,29 @@ import org.kson.KsonCore
 import org.kson.parser.Coordinates
 import org.kson.parser.Location
 import org.kson.schema.JsonSchemaTest
-import org.kson.validation.SourceContext
-import org.kson.validation.ValidationMode
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * The exact messages a failed union leads with.  In [ValidationMode.FULL] the branches are also listed, in listings
- * that explain one of these messages, which these tests don't pin down.  [org.kson.parser.MessageSink] keeps one of
- * the messages with the same location, type and text, and so does the search for errors common to every branch, so
- * what reads the same must also be the same type.
+ * The exact messages a failed union leads with.  The branches are also listed, in listings that explain one of these
+ * messages, which these tests don't pin down.  [org.kson.parser.MessageSink] keeps one of the messages with the same
+ * location, type and text, and so does the search for errors common to every branch, so what reads the same must also
+ * be the same type.
  */
 class UnionNarrowingMessagesTest : JsonSchemaTest {
-    private fun reported(schema: String, document: String, mode: ValidationMode): List<Pair<String, Location>> {
-        val config = CoreCompileConfig(schemaJson = assertValidSchema(schema), sourceContext = SourceContext(mode = mode))
+    private fun reported(schema: String, document: String): List<Pair<String, Location>> {
+        val config = CoreCompileConfig(schemaJson = assertValidSchema(schema))
         return KsonCore.parseToAst(document, config).messages.map { it.message.toString() to it.location }
     }
 
-    private fun <T> assertLeadsWith(expected: List<T>, reported: List<T>, mode: ValidationMode, message: String) {
-        val leading = if (mode == ValidationMode.FULL) reported.take(expected.size) else reported
-        assertEquals(expected, leading, message)
-    }
+    private fun <T> assertLeadsWith(expected: List<T>, reported: List<T>, message: String? = null) =
+        assertEquals(expected, reported.take(expected.size), message)
 
-    private fun assertReportedInFullAndPartial(schema: String, document: String, vararg expected: Pair<String, Location>) {
-        for (mode in listOf(ValidationMode.FULL, ValidationMode.PARTIAL)) {
-            assertLeadsWith(expected.toList(), reported(schema, document, mode), mode, "in $mode")
-        }
-    }
+    private fun assertReportLeadsWith(schema: String, document: String, vararg expected: Pair<String, Location>) =
+        assertLeadsWith(expected.toList(), reported(schema, document))
 
     /** Asserts a pin written inline and through a `$ref` report the same, as given, in `oneOf` and `anyOf` alike. */
-    private fun assertPinSpellingsReport(document: String, full: List<String>, partial: List<String> = full) {
+    private fun assertPinSpellingsReport(document: String, expected: List<String>) {
         fun union(keyword: String, kindA: String, kindBOrC: String, definitions: String = "{}") = $$"""
             $$keyword:
               - properties:
@@ -69,17 +62,15 @@ class UnionNarrowingMessagesTest : JsonSchemaTest {
                 $$"{ '$ref': '#/$defs/KindBOrC' }",
                 "{ KindA: { const: A }, KindBOrC: { enum: [B, C] } }"
             )
-            for ((mode, expected) in listOf(ValidationMode.FULL to full, ValidationMode.PARTIAL to partial)) {
-                val reportedForRef = reported(ref, document, mode)
-                assertLeadsWith(expected, reportedForRef.map { it.first }, mode, "$keyword in $mode")
-                assertEquals(reported(inline, document, mode), reportedForRef, "$keyword in $mode")
-            }
+            val reportedForRef = reported(ref, document)
+            assertLeadsWith(expected, reportedForRef.map { it.first }, keyword)
+            assertEquals(reported(inline, document), reportedForRef, keyword)
         }
     }
 
     @Test
     fun testEnumBesideAUnionRejectingTheSameValueReportsOnce() {
-        assertReportedInFullAndPartial(
+        assertReportLeadsWith(
             """
                 properties:
                   kind:
@@ -103,7 +94,7 @@ class UnionNarrowingMessagesTest : JsonSchemaTest {
 
     @Test
     fun testOuterUnionKeepsTheEnumErrorItsBranchesShare() {
-        assertReportedInFullAndPartial(
+        assertReportLeadsWith(
             """
                 oneOf:
                   - properties:
@@ -132,7 +123,7 @@ class UnionNarrowingMessagesTest : JsonSchemaTest {
     /** `type` stops validation at the first `N`, but reading the branch's pins goes on around the `allOf` cycle. */
     @Test
     fun testRefCycleThroughADirectoryIdStillReports() {
-        assertReportedInFullAndPartial(
+        assertReportLeadsWith(
             $$"""
                 '$id': 'http://x/root/'
                 oneOf:
@@ -202,7 +193,7 @@ class UnionNarrowingMessagesTest : JsonSchemaTest {
         """.trimIndent()
 
         for (kind in listOf("Z", "C")) {
-            assertReportedInFullAndPartial(
+            assertReportLeadsWith(
                 schema,
                 "kind: $kind",
                 "Value must be one of: \"A\", \"B\"" to Location(Coordinates(0, 6), Coordinates(0, 7), 6, 7)
@@ -213,29 +204,25 @@ class UnionNarrowingMessagesTest : JsonSchemaTest {
 
     @Test
     fun testValueEveryPinRejectsReportsTheSameThroughARef() {
-        assertPinSpellingsReport("kind: Z", full = listOf("Value must be one of: \"A\", \"B\", \"C\""))
+        assertPinSpellingsReport("kind: Z", listOf("Value must be one of: \"A\", \"B\", \"C\""))
     }
 
     @Test
     fun testValueOnePinChoosesReportsTheSameThroughARef() {
-        assertPinSpellingsReport(
-            "kind: C",
-            full = listOf("Missing required properties: beta"),
-            partial = emptyList()
-        )
+        assertPinSpellingsReport("kind: C", listOf("Missing required properties: beta"))
         assertPinSpellingsReport(
             """
                 kind: C
                 alpha: 1
                 beta: big
             """.trimIndent(),
-            full = listOf("Property 'beta': Expected one of: number, but got: string")
+            listOf("Property 'beta': Expected one of: number, but got: string")
         )
     }
 
     @Test
     fun testMalformedRefOnAnAbsentPropertyStillReportsTheEnumError() {
-        assertReportedInFullAndPartial(
+        assertReportLeadsWith(
             $$"""
                 oneOf:
                   - properties:
@@ -263,7 +250,7 @@ class UnionNarrowingMessagesTest : JsonSchemaTest {
     /** `type` stops validation short of `extra`, so a malformed pointer there may not surface through its pins. */
     @Test
     fun testMalformedRefBeyondAWrongTypePinsNothing() {
-        assertReportedInFullAndPartial(
+        assertReportLeadsWith(
             $$"""
                 oneOf:
                   - type: string

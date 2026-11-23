@@ -2,8 +2,6 @@ package org.kson.schema.validators
 
 import org.kson.parser.messages.MessageType.*
 import org.kson.schema.JsonSchemaTest
-import org.kson.validation.SourceContext
-import org.kson.validation.ValidationMode
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -92,10 +90,6 @@ class OneOfValidatorTest : JsonSchemaTest {
         assertListings(errors[0], SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
     }
 
-    /**
-     * [ValidationMode.PARTIAL] mode withholds the multiple-match error: a half-typed document may
-     * still match several branches.
-     */
     @Test
     fun testOneOfMultipleMatches() {
         val document = """
@@ -113,20 +107,14 @@ class OneOfValidatorTest : JsonSchemaTest {
         """.trimIndent()
 
         assertKsonSchemaErrors(document, schema, listOf(SCHEMA_ONE_OF_MULTIPLE_MATCHES))
-        assertKsonEnforcesSchema(
-            document,
-            schema,
-            shouldAcceptAsValid = true,
-            sourceContext = SourceContext(mode = ValidationMode.PARTIAL)
-        )
     }
 
     /**
      * Both branches lead and share the `x` error, which is reported separately; each fails on one more
-     * property.  [ValidationMode.FULL] lists those, while [ValidationMode.PARTIAL] keeps to the `x` error.
+     * property, which the listing shows.
      */
     @Test
-    fun testOneOfPartialModeReportsOnlyTheSharedError() {
+    fun testOneOfSharedErrorIsReportedOnceAndTheRestListed() {
         val document = """
             x: s
             y: s
@@ -151,28 +139,20 @@ class OneOfValidatorTest : JsonSchemaTest {
                     type: number
         """.trimIndent()
 
-        val fullErrors = assertKsonSchemaErrors(
+        val errors = assertKsonSchemaErrors(
             document,
             schema,
             listOf(SCHEMA_VALUE_TYPE_MISMATCH, SCHEMA_ONE_OF_VALIDATION_FAILED)
         )
-        assertEquals("Property 'x': Expected one of: number, but got: string", fullErrors[0].message.toString())
+        assertEquals("Property 'x': Expected one of: number, but got: string", errors[0].message.toString())
         assertEquals(
             "Value matches none of these sub-schemas:\n" +
                 "- XY:\n" +
                 "    - Property 'y': Expected one of: number, but got: string (2:4)\n" +
                 "- XZ:\n" +
                 "    - Property 'z': Expected one of: number, but got: string (3:4)",
-            fullErrors[1].related.single().summary.toString()
+            errors[1].related.single().summary.toString()
         )
-
-        val partialErrors = assertKsonSchemaErrors(
-            document,
-            schema,
-            listOf(SCHEMA_VALUE_TYPE_MISMATCH),
-            sourceContext = SourceContext(mode = ValidationMode.PARTIAL)
-        )
-        assertEquals("Property 'x': Expected one of: number, but got: string", partialErrors[0].message.toString())
     }
 
     @Test

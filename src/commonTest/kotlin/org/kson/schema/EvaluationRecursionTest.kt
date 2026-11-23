@@ -4,7 +4,6 @@ import org.kson.KsonCore
 import org.kson.parser.LoggedMessage
 import org.kson.parser.MessageSink
 import org.kson.parser.messages.MessageType
-import org.kson.validation.ValidationMode
 import org.kson.value.KsonList
 import org.kson.value.KsonObject
 import org.kson.value.KsonValue
@@ -30,7 +29,7 @@ class EvaluationRecursionTest {
     }
 
     private fun reported(evaluation: Evaluation): List<LoggedMessage> =
-        MessageSink().also { evaluation.report(it, ValidationMode.FULL) }.loggedMessages()
+        MessageSink().also { evaluation.report(it) }.loggedMessages()
 
     /** The value at [path] in [root], a path of property names and list indices */
     private fun valueAt(root: KsonValue, vararg path: String): KsonValue = path.fold(root) { value, token ->
