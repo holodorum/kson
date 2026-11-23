@@ -4,6 +4,7 @@ import org.kson.KsonCore
 import org.kson.parser.MessageSink
 import org.kson.parser.messages.MessageType
 import org.kson.schema.draft.SchemaDraft
+import org.kson.schema.validators.AllOfValidator
 import org.kson.schema.validators.AnyOfValidator
 import org.kson.schema.validators.CompiledKeyword
 import org.kson.schema.validators.OneOfValidator
@@ -87,5 +88,14 @@ class SchemaKeywordTest {
         assertNull(oneOf.declared[0])
         assertEquals(listOf(null, "second"), oneOf.declared.map(::titleOf))
         assertEquals(listOf("second"), oneOf.oneOf.map(::titleOf))
+    }
+
+    @Test
+    fun allOfMembersKeepTheirDeclaredIndicesWhenOneDoesNotCompile() {
+        val members = $$"""[{ "$ref": "#/missing" }, { "title": "second" }]"""
+        val allOf = assertIs<AllOfValidator>(compileKeyword("allOf", """{ "allOf": $members }"""))
+
+        assertEquals(listOf(null, "second"), allOf.declared.map(::titleOf))
+        assertEquals(listOf("second"), allOf.allOf.map(::titleOf))
     }
 }

@@ -15,17 +15,17 @@ import org.kson.value.KsonValue
  * What a schema decides about an instance in a document that may not be finished, as [Evaluation.condition] and
  * [Evaluation.branch] ask: [UNDECIDED] where the document as it stands doesn't decide
  */
-internal enum class Decision {
+enum class Decision {
     MATCH, NO_MATCH, UNDECIDED;
 
     /** The decision about the opposite, as `not` reads it: what is undecided stays so */
-    fun opposite(): Decision = when (this) {
+    internal fun opposite(): Decision = when (this) {
         MATCH -> NO_MATCH
         NO_MATCH -> MATCH
         UNDECIDED -> UNDECIDED
     }
 
-    companion object {
+    internal companion object {
         /** [MATCH] if a check [holds], else [NO_MATCH] */
         fun of(holds: Boolean): Decision = if (holds) MATCH else NO_MATCH
 
@@ -91,12 +91,15 @@ private fun absentInput(schema: JsonSchema): Decision =
  *
  * [condition] and [branch] decide about a document that may not be finished, in which [evaluator] knows the regions
  * being typed.  Each is worked out when first read, and validation reads neither.
+ *
+ * Outside core, a record is made by [SchemaNode.evaluate] and read for its [condition] and through the steps of the
+ * keywords that combine subschemas or choose among them: [union], [allOf], [conditional] and [ref].
  */
-internal class Evaluation(
-    val schema: JsonSchema,
-    val instance: KsonValue,
-    val steps: List<Step>,
-    val evaluator: SchemaEvaluator
+class Evaluation internal constructor(
+    internal val schema: JsonSchema,
+    internal val instance: KsonValue,
+    internal val steps: List<Step>,
+    internal val evaluator: SchemaEvaluator
 ) {
     // worked out when first read, as validation reads only some of them
     private var validCache: Boolean? = null
@@ -105,11 +108,11 @@ internal class Evaluation(
     private var branchCache: Decision? = null
 
     /** Whether [instance] is valid against [schema] as a finished document */
-    val valid: Boolean
+    internal val valid: Boolean
         get() = validCache ?: steps.all { it.valid }.also { validCache = it }
 
     /** Whether [ValidationMode.PARTIAL] validation finds nothing wrong with [instance] */
-    val partialOk: Boolean
+    internal val partialOk: Boolean
         get() = partialOkCache ?: steps.all { it.partialOk }.also { partialOkCache = it }
 
     /**
@@ -120,14 +123,38 @@ internal class Evaluation(
         get() = conditionCache ?: decide(Question.CONDITION).also { conditionCache = it }
 
     /** Whether a union could still mean [schema] as its branch for [instance]: not if this is [Decision.NO_MATCH] */
-    val branch: Decision
+    internal val branch: Decision
         get() = branchCache ?: decide(Question.BRANCH).also { branchCache = it }
 
     /** The decision that [question] asks for */
-    fun decision(question: Question): Decision = when (question) {
+    internal fun decision(question: Question): Decision = when (question) {
         Question.CONDITION -> condition
         Question.BRANCH -> branch
     }
+
+    /** The step of the schema's `anyOf` or `oneOf`, whichever [keyword] names, or null if it has none that compiles */
+    fun union(keyword: String): Union? =
+        steps.firstNotNullOfOrNull { step -> (step as? Union)?.takeIf { it.keyword == keyword } }
+
+    /** The step of the schema's `allOf`, or null if it has none that compiles */
+    val allOf: AllOf? get() = steps.firstNotNullOfOrNull { it as? AllOf }
+
+    /** The step of the schema's `if`, `then` and `else`, or null if it has no `if` that compiles */
+    val conditional: Conditional? get() = steps.firstNotNullOfOrNull { it as? Conditional }
+
+    /** The step of the schema's `$ref`, or null if it has none that compiles */
+    val ref: Ref? get() = steps.firstNotNullOfOrNull { it as? Ref }
+
+    /**
+     * The evaluation of the schema that a `$ref` hiding the keywords beside it leads to, as [Subschema.resolved]
+     * follows such a `$ref`, or null if it leads to no schema.  This evaluation itself where the schema has no such
+     * `$ref`.
+     */
+    val resolved: Evaluation?
+        get() {
+            val ref = steps.singleOrNull() as? Ref
+            return if (ref != null && ref.hidesSiblings) ref.target else this
+        }
 
     private fun decide(question: Question): Decision =
         if (evaluator.isTyped(instance)) {
@@ -138,22 +165,22 @@ internal class Evaluation(
 }
 
 /** What one keyword of a schema found in the instance */
-internal sealed interface Step {
+sealed class Step {
     /** Whether the keyword holds for a finished document */
-    val valid: Boolean
+    internal abstract val valid: Boolean
 
     /** Whether [ValidationMode.PARTIAL] validation finds nothing wrong with the keyword */
-    val partialOk: Boolean
+    internal abstract val partialOk: Boolean
 
     /**
      * What the keyword decides about the instance of [evaluation], the record this step belongs to, reading the
      * decision [question] asks for from the evaluations the keyword combines
      */
-    fun decision(question: Question, evaluation: Evaluation): Decision
+    internal abstract fun decision(question: Question, evaluation: Evaluation): Decision
 }
 
 /** The [failures] that [assertion] found */
-internal class Asserted(val assertion: SchemaAssertion, val failures: List<LoggedMessage>) : Step {
+internal class Asserted(val assertion: SchemaAssertion, val failures: List<LoggedMessage>) : Step() {
     override val valid: Boolean get() = failures.isEmpty()
     override val partialOk: Boolean get() = valid || !assertion.whenUnfinished.reportedIn(ValidationMode.PARTIAL)
 
@@ -185,10 +212,21 @@ internal class Asserted(val assertion: SchemaAssertion, val failures: List<Logge
     }
 }
 
-/** `allOf`: the evaluation of each of its [members] that compiles */
-internal class AllOf(val members: List<Evaluation>) : Step {
+/**
+ * `allOf`: the evaluation of each of its members that compiles
+ *
+ * @param declared the evaluation of every member at its index in the `allOf` list, with null where a member doesn't
+ *   compile
+ */
+class AllOf internal constructor(private val declared: List<Evaluation?>) : Step() {
+    /** The evaluations of the members that compile, in declared order */
+    internal val members: List<Evaluation> = declared.filterNotNull()
+
     override val valid: Boolean get() = members.all { it.valid }
     override val partialOk: Boolean get() = members.all { it.partialOk }
+
+    /** The evaluation of the member at [index] in the `allOf` list, or null if the member doesn't compile */
+    fun memberAt(index: Int): Evaluation? = declared[index]
 
     override fun decision(question: Question, evaluation: Evaluation): Decision =
         Decision.all(members.asSequence().map { it.decision(question) })
@@ -200,15 +238,18 @@ internal class AllOf(val members: List<Evaluation>) : Step {
  *
  * @param declared every branch at its index in the `anyOf` or `oneOf` list, with null where a branch doesn't compile
  */
-internal class Union(
-    val exclusive: Boolean,
+class Union internal constructor(
+    internal val exclusive: Boolean,
     private val declared: List<JsonSchema?>,
-    val branches: List<Evaluation>,
+    internal val branches: List<Evaluation>,
     private val instance: KsonValue,
     private val evaluator: SchemaEvaluator
-) : Step {
+) : Step() {
     // worked out when first read, as validation never reads it
     private var openCache: List<Int>? = null
+
+    /** The keyword this union is: `oneOf` if [exclusive], else `anyOf` */
+    internal val keyword: String get() = if (exclusive) "oneOf" else "anyOf"
 
     override val valid: Boolean get() = if (exclusive) branches.count { it.valid } == 1 else branches.any { it.valid }
 
@@ -253,7 +294,7 @@ internal class Union(
 }
 
 /** `not`: the evaluation of the subschema the instance must fail as a finished document, worked out when first read */
-internal class Not(private val negation: Lazy<Evaluation>) : Step {
+internal class Not(private val negation: Lazy<Evaluation>) : Step() {
     val negated: Evaluation get() = negation.value
 
     override val valid: Boolean get() = !negated.valid
@@ -271,13 +312,13 @@ internal class Not(private val negation: Lazy<Evaluation>) : Step {
 
 /**
  * `if`, `then` and `else`: the evaluation of the [condition], and of the outcomes [then] and [otherwise] where they are
- * declared, each worked out when first read
+ * declared, which are worked out when first read
  */
-internal class Conditional(
+class Conditional internal constructor(
     val condition: Evaluation,
     private val thenOutcome: Lazy<Evaluation>?,
     private val elseOutcome: Lazy<Evaluation>?
-) : Step {
+) : Step() {
     val then: Evaluation? get() = thenOutcome?.value
     val otherwise: Evaluation? get() = elseOutcome?.value
 
@@ -285,7 +326,7 @@ internal class Conditional(
     override val partialOk: Boolean get() = outcomeIn(ValidationMode.PARTIAL)?.partialOk ?: true
 
     /** The outcome that validating in [mode] applies, or null if that outcome isn't declared */
-    fun outcomeIn(mode: ValidationMode): Evaluation? = when (mode) {
+    internal fun outcomeIn(mode: ValidationMode): Evaluation? = when (mode) {
         ValidationMode.FULL -> if (condition.valid) then else otherwise
         ValidationMode.PARTIAL -> partialOutcome()
     }
@@ -338,7 +379,7 @@ internal class Properties(
     val patterned: List<Evaluation>,
     val rejected: List<LoggedMessage>,
     val additional: List<AdditionalProperty>
-) : Step {
+) : Step() {
     override val valid: Boolean
         get() = rejected.isEmpty() && declared.all { it.valid } && patterned.all { it.valid } &&
             additional.all { it.evaluation.valid }
@@ -377,7 +418,7 @@ internal class Items(
     val leading: List<Evaluation>,
     val rejected: List<LoggedMessage>,
     val additional: List<Evaluation>
-) : Step {
+) : Step() {
     override val valid: Boolean get() = rejected.isEmpty() && leading.all { it.valid } && additional.all { it.valid }
     override val partialOk: Boolean
         get() = rejected.isEmpty() && leading.all { it.partialOk } && additional.all { it.partialOk }
@@ -396,7 +437,7 @@ internal class Items(
  * `contains`: the evaluation of every item of the list, which must have one that passes as a finished document, each
  * worked out when first read
  */
-internal class Contains(val items: List<Evaluation>) : Step {
+internal class Contains(val items: List<Evaluation>) : Step() {
     override val valid: Boolean get() = items.any { it.valid }
 
     // a half-typed array may not contain the required element yet
@@ -408,7 +449,7 @@ internal class Contains(val items: List<Evaluation>) : Step {
 }
 
 /** `propertyNames`: the evaluation of the name of each property of the object, in order */
-internal class PropertyNames(val names: List<Evaluation>) : Step {
+internal class PropertyNames(val names: List<Evaluation>) : Step() {
     override val valid: Boolean get() = names.all { it.valid }
     override val partialOk: Boolean get() = names.all { it.partialOk }
 
@@ -421,7 +462,7 @@ internal class PropertyNames(val names: List<Evaluation>) : Step {
  *
  * @param untriggered whether the object lacks the property of one of them, which may still be typed
  */
-internal class Dependencies(val dependencies: List<Dependency>, private val untriggered: Boolean) : Step {
+internal class Dependencies(val dependencies: List<Dependency>, private val untriggered: Boolean) : Step() {
     override val valid: Boolean get() = dependencies.all { it.valid }
     override val partialOk: Boolean get() = dependencies.all { it.partialOk }
 
@@ -462,11 +503,14 @@ internal class SchemaDependency(val requiredBy: KsonObjectProperty, val evaluati
  * `$ref`: the evaluation of the schema it names, or, where it leads to no schema to apply, the reasons in [unresolved],
  * such as a cycle back to a schema applied to the same value or a target that doesn't compile
  */
-internal class Ref(
+class Ref internal constructor(
     private val applicator: RefValidator,
     val target: Evaluation?,
-    val unresolved: List<LoggedMessage>
-) : Step {
+    internal val unresolved: List<LoggedMessage>
+) : Step() {
+    /** Whether the `$ref` hides the keywords beside it, which leaves it the only keyword of its schema */
+    internal val hidesSiblings: Boolean get() = applicator.hidesSiblings
+
     override val valid: Boolean get() = target?.valid ?: unresolved.isEmpty()
     override val partialOk: Boolean get() = target?.partialOk ?: unresolved.isEmpty()
 

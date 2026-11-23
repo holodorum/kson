@@ -96,7 +96,7 @@ internal class SchemaEvaluator(val authoring: List<AuthoringRegion> = emptyList(
         Asserted(assertion, assertion.failures(instance))
 
     private fun allOf(applicator: AllOfValidator, instance: KsonValue) =
-        AllOf(applicator.allOf.map { evaluate(it, instance) })
+        AllOf(applicator.declared.map { member -> member?.let { evaluate(it, instance) } })
 
     /** The union of the [declared] branches, of which [branches] are those that compile */
     private fun union(

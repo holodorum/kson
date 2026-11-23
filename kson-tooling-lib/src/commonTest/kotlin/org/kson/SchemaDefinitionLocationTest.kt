@@ -755,4 +755,103 @@ class SchemaDefinitionLocationTest {
             """.trimIndent()
         )
     }
+
+    @Test
+    fun testJumpToDefinition_siblingOfTypoedDiscriminator() {
+        assertDefinitionLocation(
+            schemaWithCaret = """
+                {
+                  "oneOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": { "kind": { "const": "circle" }, "radius": <caret>{ "type": "number" }<caret> }
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": { "kind": { "const": "square" }, "side": { "type": "number" } }
+                    }
+                  ]
+                }
+            """.trimIndent(),
+            documentWithCaret = """
+                kind: circel
+                <caret>radius: 3
+            """.trimIndent()
+        )
+    }
+
+    @Test
+    fun testJumpToDefinition_siblingOfTypoedDiscriminator_nestedUnion() {
+        assertDefinitionLocation(
+            schemaWithCaret = """
+                {
+                  "anyOf": [
+                    {
+                      "allOf": [
+                        { "properties": { "name": { "type": "string" } } },
+                        {
+                          "oneOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": { "kind": { "const": "circle" }, "radius": <caret>{ "type": "number" }<caret> }
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": { "kind": { "const": "square" }, "side": { "type": "number" } }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+            """.trimIndent(),
+            documentWithCaret = """
+                kind: circel
+                <caret>radius: 3
+            """.trimIndent()
+        )
+    }
+
+    @Test
+    fun testJumpToDefinition_siblingOfTypoedDiscriminatorBesideOpenBranches() {
+        assertDefinitionLocation(
+            schemaWithCaret = """
+                {
+                  "oneOf": [
+                    {
+                      "additionalProperties": true,
+                      "properties": { "kind": { "const": "circle" }, "radius": <caret>{ "type": "number" }<caret> }
+                    },
+                    {
+                      "additionalProperties": true,
+                      "properties": { "kind": { "const": "square" }, "side": { "type": "number" } }
+                    }
+                  ]
+                }
+            """.trimIndent(),
+            documentWithCaret = """
+                kind: circel
+                <caret>radius: 3
+            """.trimIndent()
+        )
+    }
+
+    @Test
+    fun testJumpToDefinition_propertyASelectedBranchClosesAndACatchAllDeclares() {
+        assertDefinitionLocation(
+            schemaWithCaret = """
+                {
+                  "anyOf": [
+                    { "additionalProperties": false, "properties": { "kind": { "const": "circle" } } },
+                    { "properties": { "note": <caret>{ "type": "string" }<caret> } }
+                  ]
+                }
+            """.trimIndent(),
+            documentWithCaret = """
+                kind: circle
+                <caret>note: hi
+            """.trimIndent()
+        )
+    }
 }
