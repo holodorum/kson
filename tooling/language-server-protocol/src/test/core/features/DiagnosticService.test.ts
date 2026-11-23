@@ -6,12 +6,12 @@ import {describe, it} from 'mocha';
 import assert from "assert";
 import {DiagnosticService} from "../../../core/features/DiagnosticService";
 import {RelatedFullDocumentDiagnosticReport} from "vscode-languageserver";
-import {createKsonDocument} from '../../TestHelpers.js';
+import {createKsonDocument, TEST_URI} from '../../TestHelpers.js';
 
 
 describe('KSON Diagnostics', () => {
     const TEST_DISTRIBUTION_ID = 'test-ns';
-    const diagnosticService = new DiagnosticService(TEST_DISTRIBUTION_ID);
+    const diagnosticService = new DiagnosticService(TEST_DISTRIBUTION_ID, true);
 
     function getDiagnostics(content: string, schemaContent?: string): Diagnostic[] {
         const ksonDocument = createKsonDocument(content, schemaContent);
@@ -119,6 +119,17 @@ describe('KSON Diagnostics', () => {
             assert.ok(diagnostics.length > 0, 'Should report missing required property');
         });
 
+        it('should send no related information with a diagnostic nothing explains', () => {
+            const schema = `{
+                type: object
+                properties: {
+                    age: { type: number }
+                }
+            }`;
+            const diagnostics = assertDiagnosticCount('{ age: "not a number" }', 1, schema);
+            assert.strictEqual(diagnostics[0].relatedInformation, undefined);
+        });
+
         it('should report no schema errors for valid document matching schema', () => {
             const schema = `{
                 type: object
@@ -207,6 +218,77 @@ describe('KSON Diagnostics', () => {
 
             const withStringSchema = getDiagnostics('{ age: "hello" }', stringSchema);
             assert.strictEqual(withStringSchema.length, 0, 'String value should pass string schema');
+        });
+    });
+
+    describe('a failed union', () => {
+        // a shape is a circle, square or triangle: each branch pins `kind`, is closed, and has a title
+        const shapes = `{
+            "type": "object",
+            "properties": {
+                "shape": {
+                    "oneOf": [{ "$ref": "#/$defs/circle" }, { "$ref": "#/$defs/square" }, { "$ref": "#/$defs/tri" }]
+                }
+            },
+            "$defs": {
+                "circle": {
+                    "title": "Circle", "type": "object", "additionalProperties": false, "required": ["kind", "radius"],
+                    "properties": { "kind": { "const": "circle" }, "radius": { "type": "number" } }
+                },
+                "square": {
+                    "title": "Square", "type": "object", "additionalProperties": false, "required": ["kind", "side"],
+                    "properties": { "kind": { "const": "square" }, "side": { "type": "number" } }
+                },
+                "tri": {
+                    "title": "Tri", "type": "object", "additionalProperties": false, "required": ["kind", "base"],
+                    "properties": { "kind": { "const": "tri" }, "base": { "type": "number" } }
+                }
+            }
+        }`;
+        // `circel` contradicts every branch's pin
+        const kindTypo = ['shape:', '  kind: circel', '  radius: 3'].join('\n');
+
+        function related(line: number, start: number, end: number, message: string) {
+            return {location: {uri: TEST_URI, range: {start: {line, character: start}, end: {line, character: end}}}, message};
+        }
+
+        it('should give a client that shows related information what each branch found beside the one diagnostic', () => {
+            const diagnostics = assertDiagnosticCount(kindTypo, 1, shapes);
+
+            assert.strictEqual(diagnostics[0].message, 'Value must be one of: "circle", "square", "tri"');
+            assert.deepStrictEqual(diagnostics[0].relatedInformation, [
+                related(1, 2, 7, 'Value matches none of these sub-schemas:'),
+                related(1, 8, 14, 'Circle: Value must be exactly equal to "circle"'),
+                related(1, 8, 14, 'Square: Value must be exactly equal to "square"'),
+                related(2, 2, 8, "Square: Additional property 'radius' is not allowed in Square. Allowed properties: kind, side"),
+                related(1, 2, 7, 'Square: Missing required properties: side'),
+                related(1, 8, 14, 'Tri: Value must be exactly equal to "tri"'),
+                related(2, 2, 8, "Tri: Additional property 'radius' is not allowed in Tri. Allowed properties: kind, base"),
+                related(1, 2, 7, 'Tri: Missing required properties: base')
+            ]);
+        });
+
+        it('should give a client that does not show related information the same at the end of the message', () => {
+            const plainService = new DiagnosticService(TEST_DISTRIBUTION_ID, false);
+            const report = plainService.createDocumentDiagnosticReport(createKsonDocument(kindTypo, shapes));
+            const diagnostics = (report as RelatedFullDocumentDiagnosticReport).items;
+
+            assert.strictEqual(diagnostics.length, 1);
+            assert.strictEqual(diagnostics[0].relatedInformation, undefined);
+            assert.strictEqual(diagnostics[0].message, [
+                'Value must be one of: "circle", "square", "tri"',
+                'Value matches none of these sub-schemas: (2:3)',
+                '- Circle:',
+                '    - Value must be exactly equal to "circle" (2:9)',
+                '- Square:',
+                '    - Value must be exactly equal to "square" (2:9)',
+                "    - Additional property 'radius' is not allowed in Square. Allowed properties: kind, side (3:3)",
+                '    - Missing required properties: side (2:3)',
+                '- Tri:',
+                '    - Value must be exactly equal to "tri" (2:9)',
+                "    - Additional property 'radius' is not allowed in Tri. Allowed properties: kind, base (3:3)",
+                '    - Missing required properties: base (2:3)'
+            ].join('\n'));
         });
     });
 });

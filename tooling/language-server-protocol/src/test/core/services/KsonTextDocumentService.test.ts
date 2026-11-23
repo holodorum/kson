@@ -133,6 +133,78 @@ describe('KsonTextDocumentService', () => {
             const result = await connection.requestDiagnostics(TEST_URI) as FullDocumentDiagnosticReport;
             assert.strictEqual(result.items.length, 0);
         });
+
+        describe('related information', () => {
+            const SCHEMA = `{
+                oneOf: [
+                    { title: A, properties: { kind: { const: a } } },
+                    { title: B, properties: { kind: { const: b } } }
+                ]
+            }`;
+
+            /**
+             * The one diagnostic for a `kind` neither branch allows, from a service set up with the given client
+             * capabilities.
+             */
+            async function diagnoseAFailedUnion(capabilities: ClientCapabilities) {
+                const schemaProvider = new SchemaProviderTestStub();
+                schemaProvider.addSchema(TEST_URI, TextDocument.create('test://schema.kson', 'kson', 1, SCHEMA));
+                const diagnosticConnection = new ConnectionStub();
+                const diagnosticDocuments = new KsonDocumentsManager(schemaProvider);
+                const diagnosticService = new KsonTextDocumentService(
+                    diagnosticDocuments, createCommandExecutor, null, TEST_DISTRIBUTION_ID, capabilities
+                );
+                diagnosticDocuments.listen(diagnosticConnection);
+                diagnosticService.connect(diagnosticConnection);
+                diagnosticConnection.didOpenHandler({
+                    textDocument: {uri: TEST_URI, languageId: 'kson', version: 1, text: 'kind: c'}
+                });
+
+                const result = await diagnosticConnection.requestDiagnostics(TEST_URI) as FullDocumentDiagnosticReport;
+                assert.strictEqual(result.items.length, 1, result.items.map(item => item.message).join('; '));
+                return result.items[0];
+            }
+
+            const branchesFound = [
+                'Value matches none of these sub-schemas:',
+                'A: Value must be exactly equal to "a"',
+                'B: Value must be exactly equal to "b"'
+            ];
+
+            it('should send it to a client that declares it for pulled diagnostics', async () => {
+                const diagnostic = await diagnoseAFailedUnion({textDocument: {diagnostic: {relatedInformation: true}}});
+
+                assert.strictEqual(diagnostic.message, 'Value must be one of: "a", "b"');
+                assert.deepStrictEqual(diagnostic.relatedInformation?.map(related => related.message), branchesFound);
+            });
+
+            it('should send it to a client that declares it only for published diagnostics', async () => {
+                const diagnostic = await diagnoseAFailedUnion(
+                    {textDocument: {publishDiagnostics: {relatedInformation: true}}}
+                );
+
+                assert.deepStrictEqual(diagnostic.relatedInformation?.map(related => related.message), branchesFound);
+            });
+
+            it('should end the message with it for a client that does not declare it, or declines it for pulled diagnostics', async () => {
+                const undeclared = await diagnoseAFailedUnion({});
+                const declinedForPulled = await diagnoseAFailedUnion(
+                    {textDocument: {diagnostic: {relatedInformation: false}, publishDiagnostics: {relatedInformation: true}}}
+                );
+
+                for (const diagnostic of [undeclared, declinedForPulled]) {
+                    assert.strictEqual(diagnostic.relatedInformation, undefined);
+                    assert.strictEqual(diagnostic.message, [
+                        'Value must be one of: "a", "b"',
+                        'Value matches none of these sub-schemas: (1:1)',
+                        '- A:',
+                        '    - Value must be exactly equal to "a" (1:7)',
+                        '- B:',
+                        '    - Value must be exactly equal to "b" (1:7)'
+                    ].join('\n'));
+                }
+            });
+        });
     });
 
     describe('Code Lens', () => {
