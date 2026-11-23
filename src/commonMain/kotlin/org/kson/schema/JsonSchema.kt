@@ -157,6 +157,13 @@ internal class JsonBooleanSchema(val valid: Boolean) : JsonSchema {
   override fun descriptionWithDefault() = if (valid) "This schema accepts all JSON as valid" else "This schema rejects all JSON as invalid"
 }
 
+/** Whether this schema allows any value: it is `true`, or it has no `type` and no other keyword to apply */
+internal val JsonSchema.allowsAnything: Boolean
+  get() = when (this) {
+    is JsonBooleanSchema -> valid
+    is JsonObjectSchema -> typeValidator == null && keywords.isEmpty()
+  }
+
 /** The integer [ksonNumber] denotes, or `null`: JSON Schema counts a decimal like `1.0` as an integer. */
 internal fun asSchemaInteger(ksonNumber: KsonNumber): Long? {
   return when (ksonNumber.value) {

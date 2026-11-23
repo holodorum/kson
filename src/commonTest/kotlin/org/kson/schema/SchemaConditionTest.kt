@@ -4,6 +4,7 @@ import org.kson.parser.Location
 import org.kson.parser.MessageSink
 import org.kson.parser.messages.MessageType
 import org.kson.schema.DecisionTestSupport.condition
+import org.kson.schema.DecisionTestSupport.evaluate
 import org.kson.schema.DecisionTestSupport.rulesOutBranch
 import org.kson.schema.DecisionTestSupport.schema
 import org.kson.schema.DecisionTestSupport.value
@@ -20,6 +21,16 @@ import kotlin.test.assertTrue
 class SchemaConditionTest {
     private fun assertCondition(expected: Decision, source: String, document: KsonValue, authoring: Location? = null) {
         assertEquals(expected, condition(schema(source), document, authoring), source)
+    }
+
+    @Test
+    fun authoredMatchingAndContradictingPinsAreBothUndecided() {
+        val source = "properties: { kind: { const: dog } }"
+        for (kind in listOf("dog", "cat")) {
+            val document = value("kind: $kind") as KsonObject
+            assertCondition(Decision.UNDECIDED, source, document, document.propertyLookup.getValue("kind").location)
+            assertCondition(if (kind == "dog") Decision.MATCH else Decision.NO_MATCH, source, document)
+        }
     }
 
     @Test
@@ -44,6 +55,35 @@ class SchemaConditionTest {
         )) {
             assertCondition(Decision.UNDECIDED, source, document, document.location)
         }
+    }
+
+    @Test
+    fun editingAnUnrelatedValueDoesNotObscureARequiredDiscriminator() {
+        val document = value("{ kind: dog, size: large }") as KsonObject
+        assertCondition(
+            Decision.MATCH,
+            "{ properties: { kind: { const: dog } }, required: [kind] }",
+            document,
+            document.propertyLookup.getValue("size").location
+        )
+    }
+
+    @Test
+    fun everyValueBeingTypedIsUndecided() {
+        val document = value("{ kind: dog, size: large }") as KsonObject
+        val pinned = schema("properties: { kind: { const: cat }, size: { const: small } }")
+        val typed = listOf("kind", "size").map { AuthoringRegion(document.propertyLookup.getValue(it).location) }
+        assertEquals(Decision.NO_MATCH, evaluate(pinned, document, typed.take(1)).condition, "size still contradicts")
+        assertEquals(Decision.UNDECIDED, evaluate(pinned, document, typed).condition)
+    }
+
+    @Test
+    fun aCommittedContradictionDominatesAMissingProperty() {
+        assertCondition(
+            Decision.NO_MATCH,
+            "allOf: [{ properties: { kind: { const: dog } } }, { required: [name] }]",
+            value("kind: cat")
+        )
     }
 
     @Test
@@ -80,6 +120,19 @@ class SchemaConditionTest {
             assertEquals(document.location, message.location)
             assertEquals(MessageType.SCHEMA_ARRAY_ITEMS_NOT_UNIQUE.create(), message.message)
         }
+    }
+
+    @Test
+    fun aRejectedTupleItemDoesNotEvaluateLaterMalformedReferences() {
+        val source = $$"""
+            {
+                items: [false, { properties: { child: { '$ref': '#/$defs/Bad' } } }],
+                '$defs': { Bad: { '$ref': '#/$defs/a~2b' } }
+            }
+        """.trimIndent()
+        val document = value("[1, { child: 1 }]")
+        assertCondition(Decision.NO_MATCH, source, document)
+        assertTrue(rulesOutBranch(schema(source), document))
     }
 
     @Test

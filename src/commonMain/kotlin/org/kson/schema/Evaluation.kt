@@ -6,6 +6,7 @@ import org.kson.schema.validators.WhenUnfinished
 import org.kson.schema.validators.areItemsUnique
 import org.kson.validation.ValidationMode
 import org.kson.value.KsonList
+import org.kson.value.KsonObject
 import org.kson.value.KsonObjectProperty
 import org.kson.value.KsonValue
 
@@ -40,6 +41,10 @@ internal enum class Decision {
 
 /** Which of an evaluation's two decisions a step reads from the evaluations it combines */
 internal enum class Question { CONDITION, BRANCH }
+
+/** What a declared property or item the instance doesn't have yet decides: nothing, unless [schema] allows anything */
+private fun absentInput(schema: JsonSchema): Decision =
+    if (schema.allowsAnything) Decision.MATCH else Decision.UNDECIDED
 
 /**
  * The record of [schema] evaluated against [instance]: a [Step] for each of the schema's keywords that applies to a value
@@ -207,8 +212,10 @@ internal class Conditional(
 }
 
 /**
- * `properties`, `patternProperties` and `additionalProperties`
+ * `properties`, `patternProperties` and `additionalProperties`, applied to the properties of [instance]
  *
+ * @param instance the object, or the object view of an embed block
+ * @param propertySchemas the schema `properties` declares for each property name, null where it doesn't compile
  * @param declared the evaluations of the declared properties the object has, in declared order
  * @param patterned the evaluations of each property against each pattern its name matches
  * @param rejected a failure for each property that neither `properties` nor `patternProperties` covers, when
@@ -216,6 +223,8 @@ internal class Conditional(
  * @param additional the properties that neither covers, with their evaluations, when `additionalProperties` is a schema
  */
 internal class Properties(
+    private val instance: KsonObject,
+    private val propertySchemas: Map<String, JsonSchema?>,
     val declared: List<Evaluation>,
     val patterned: List<Evaluation>,
     val rejected: List<LoggedMessage>,
@@ -227,6 +236,18 @@ internal class Properties(
     override val partialOk: Boolean
         get() = rejected.isEmpty() && declared.all { it.partialOk } && patterned.all { it.partialOk } &&
             additional.all { it.evaluation.partialOk }
+
+    override fun decision(question: Question, evaluation: Evaluation): Decision = Decision.all(sequence {
+        // a property's name decides that `additionalProperties: false` rejects it, and typing its value can't
+        // change that
+        if (rejected.isNotEmpty()) yield(Decision.NO_MATCH)
+        for ((name, schema) in propertySchemas) {
+            if (schema != null && name !in instance.propertyLookup) yield(absentInput(schema))
+        }
+        for (property in declared) yield(property.decision(question))
+        for (property in patterned) yield(property.decision(question))
+        for (property in additional) yield(property.evaluation.decision(question))
+    })
 }
 
 /** A [property] that neither `properties` nor `patternProperties` covers, and its value's [evaluation] */
@@ -236,8 +257,14 @@ internal class AdditionalProperty(val property: KsonObjectProperty, val evaluati
  * `items` and `additionalItems`.  [leading] holds the evaluations of the items `items` applies to, in order.  For the
  * items after a tuple of `items`, [rejected] holds a failure when `additionalItems` is `false`, and [additional] their
  * evaluations when it is a schema.
+ *
+ * @param tuple the schema `items` declares for each position when it is a list, null where it doesn't compile, else
+ *   empty
+ * @param length how many items the list has
  */
 internal class Items(
+    private val tuple: List<JsonSchema?>,
+    private val length: Int,
     val leading: List<Evaluation>,
     val rejected: List<LoggedMessage>,
     val additional: List<Evaluation>
@@ -245,6 +272,15 @@ internal class Items(
     override val valid: Boolean get() = rejected.isEmpty() && leading.all { it.valid } && additional.all { it.valid }
     override val partialOk: Boolean
         get() = rejected.isEmpty() && leading.all { it.partialOk } && additional.all { it.partialOk }
+
+    override fun decision(question: Question, evaluation: Evaluation): Decision = Decision.all(sequence {
+        if (rejected.isNotEmpty()) yield(Decision.NO_MATCH)
+        for (schema in tuple.drop(length)) {
+            if (schema != null) yield(absentInput(schema))
+        }
+        for (item in leading) yield(item.decision(question))
+        for (item in additional) yield(item.decision(question))
+    })
 }
 
 /**
@@ -256,24 +292,43 @@ internal class Contains(val items: List<Evaluation>) : Step {
 
     // a half-typed array may not contain the required element yet
     override val partialOk: Boolean get() = true
+
+    // a list that has no such item yet can still come to have one
+    override fun decision(question: Question, evaluation: Evaluation): Decision =
+        if (items.any { it.decision(question) == Decision.MATCH }) Decision.MATCH else Decision.UNDECIDED
 }
 
 /** `propertyNames`: the evaluation of the name of each property of the object, in order */
 internal class PropertyNames(val names: List<Evaluation>) : Step {
     override val valid: Boolean get() = names.all { it.valid }
     override val partialOk: Boolean get() = names.all { it.partialOk }
+
+    override fun decision(question: Question, evaluation: Evaluation): Decision =
+        Decision.all(names.asSequence().map { it.decision(question) })
 }
 
-/** `dependencies`: each one whose property the object has, in declared order */
-internal class Dependencies(val dependencies: List<Dependency>) : Step {
+/**
+ * `dependencies`: each one whose property the object has, in declared order
+ *
+ * @param untriggered whether the object lacks the property of one of them, which may still be typed
+ */
+internal class Dependencies(val dependencies: List<Dependency>, private val untriggered: Boolean) : Step {
     override val valid: Boolean get() = dependencies.all { it.valid }
     override val partialOk: Boolean get() = dependencies.all { it.partialOk }
+
+    override fun decision(question: Question, evaluation: Evaluation): Decision = Decision.all(sequence {
+        if (untriggered) yield(Decision.UNDECIDED)
+        for (dependency in dependencies) yield(dependency.decision(question))
+    })
 }
 
 /** One of `dependencies` whose property the object has */
 internal sealed interface Dependency {
     val valid: Boolean
     val partialOk: Boolean
+
+    /** What the dependency decides about the object, reading the decision [question] asks for */
+    fun decision(question: Question): Decision
 }
 
 /** A list of properties the object must also have: a failure for each it lacks */
@@ -282,12 +337,16 @@ internal class RequiredDependency(val failures: List<LoggedMessage>) : Dependenc
 
     // a not-yet-typed required dependency is mere incompleteness
     override val partialOk: Boolean get() = true
+
+    override fun decision(question: Question): Decision = Decision.repairable(valid)
 }
 
 /** A schema the object must pass because it has the property [requiredBy], and the object's [evaluation] against it */
 internal class SchemaDependency(val requiredBy: KsonObjectProperty, val evaluation: Evaluation) : Dependency {
     override val valid: Boolean get() = evaluation.valid
     override val partialOk: Boolean get() = evaluation.partialOk
+
+    override fun decision(question: Question): Decision = evaluation.decision(question)
 }
 
 /**

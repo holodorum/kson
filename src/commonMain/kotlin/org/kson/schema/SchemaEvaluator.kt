@@ -108,13 +108,21 @@ internal class SchemaEvaluator(private val authoring: List<AuthoringRegion> = em
         applicator.compiledPatterns?.let { evaluatePatterns(it, instanceObject, patterned, matchedByPattern) }
 
         val additionalProperties = applicator.additionalPropertiesValidator
-            ?: return Properties(declared, patterned, emptyList(), emptyList())
+            ?: return Properties(instanceObject, propertySchemas, declared, patterned, emptyList(), emptyList())
         val remaining =
             instanceObject.propertyMap.filterKeys { it !in propertySchemas && it !in matchedByPattern }.values
         return when (additionalProperties) {
-            is AdditionalPropertiesBooleanValidator ->
-                Properties(declared, patterned, additionalProperties.failures(remaining), emptyList())
+            is AdditionalPropertiesBooleanValidator -> Properties(
+                instanceObject,
+                propertySchemas,
+                declared,
+                patterned,
+                additionalProperties.failures(remaining),
+                emptyList()
+            )
             is AdditionalPropertiesSchemaValidator -> Properties(
+                instanceObject,
+                propertySchemas,
                 declared,
                 patterned,
                 emptyList(),
@@ -126,6 +134,7 @@ internal class SchemaEvaluator(private val authoring: List<AuthoringRegion> = em
     private fun items(applicator: ItemsValidator, instance: KsonValue): Items? {
         val list = instance as? KsonList ?: return null
         val items = list.elements
+        val tuple = (applicator.itemsValidator as? LeadingItemsTupleValidator)?.schemas.orEmpty()
         val (leading, tupleLength) = when (val leadingItems = applicator.itemsValidator) {
             is LeadingItemsTupleValidator -> leadingItems.schemas.zip(items)
                 .mapNotNull { (schema, item) -> schema?.let { evaluate(it, item) } } to leadingItems.schemas.size
@@ -133,11 +142,13 @@ internal class SchemaEvaluator(private val authoring: List<AuthoringRegion> = em
         }
         val remaining = items.drop(tupleLength)
         return when (val additionalItems = applicator.additionalItemsValidator) {
-            null -> Items(leading, emptyList(), emptyList())
-            is AdditionalItemsBooleanValidator ->
-                Items(leading, additionalItems.failures(remaining, items.size, list.location), emptyList())
+            null -> Items(tuple, items.size, leading, emptyList(), emptyList())
+            is AdditionalItemsBooleanValidator -> {
+                val rejected = additionalItems.failures(remaining, items.size, list.location)
+                Items(tuple, items.size, leading, rejected, emptyList())
+            }
             is AdditionalItemsSchemaValidator ->
-                Items(leading, emptyList(), remaining.map { evaluate(additionalItems.schema, it) })
+                Items(tuple, items.size, leading, emptyList(), remaining.map { evaluate(additionalItems.schema, it) })
         }
     }
 
@@ -153,17 +164,16 @@ internal class SchemaEvaluator(private val authoring: List<AuthoringRegion> = em
 
     private fun dependencies(applicator: DependenciesValidator, instance: KsonValue): Dependencies? {
         val instanceObject = objectView(instance) ?: return null
-        return Dependencies(
-            applicator.dependencies.mapNotNull { (name, dependency) ->
-                instanceObject.propertyMap[name]?.let { requiredBy ->
-                    when (dependency) {
-                        is DependencyValidatorArray -> RequiredDependency(dependency.failures(instanceObject, requiredBy))
-                        is DependencyValidatorSchema ->
-                            SchemaDependency(requiredBy, evaluate(dependency.dependency, instanceObject))
-                    }
+        val triggered = applicator.dependencies.mapNotNull { (name, dependency) ->
+            instanceObject.propertyMap[name]?.let { requiredBy ->
+                when (dependency) {
+                    is DependencyValidatorArray -> RequiredDependency(dependency.failures(instanceObject, requiredBy))
+                    is DependencyValidatorSchema ->
+                        SchemaDependency(requiredBy, evaluate(dependency.dependency, instanceObject))
                 }
             }
-        )
+        }
+        return Dependencies(triggered, untriggered = triggered.size < applicator.dependencies.size)
     }
 
     /**
