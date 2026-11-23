@@ -37,6 +37,9 @@ data class SchemaNode internal constructor(
     /** The JSON Pointer from the root of [document] to [value] */
     val pointer: JsonPointer get() = JsonPointer.fromTokens(place.path)
 
+    /** The name of the draft that defines this schema's keywords, such as `Draft 7` */
+    val draftName: String get() = draft.name
+
     val endsAtUnresolvedRef: Boolean get() = unresolvedRef != null
 
     /** The base URI inside [value], which its `$ref` resolves against and its subschemas inherit */
@@ -88,8 +91,7 @@ data class SchemaNode internal constructor(
                     Applies.Condition, Applies.Then, Applies.Else -> byCondition
                     else -> null
                 }
-                val subschema = { indexedDocuments.resolveRefIfPresent(enter(declared)) }
-                Subschema(declared.keyword, subschema, declared.applies, choice)
+                Subschema(declared.keyword, enter(declared), declared.applies, choice)
             }
         }
     }
@@ -110,7 +112,7 @@ data class SchemaNode internal constructor(
         if (ref == null || draft.refHidesSiblings) return null
         val target = (indexedDocuments.resolveRef(ref.value, innerBaseUri) as? RefResolution.Found)?.target
             ?: return null
-        return Subschema($$"$ref", { indexedDocuments.resolveRefIfPresent(target) }, Applies.InPlace, choice = null)
+        return Subschema($$"$ref", target, Applies.InPlace, choice = null)
     }
 
     override fun equals(other: Any?): Boolean = this === other || other is SchemaNode &&

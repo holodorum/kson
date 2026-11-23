@@ -2,7 +2,9 @@ package org.kson.tooling.instancecontext
 
 import org.kson.ast.AstNode
 import org.kson.schema.Conditional
+import org.kson.schema.Decision
 import org.kson.schema.IndexedSchemaDocuments
+import org.kson.schema.SchemaChoice
 import org.kson.schema.Union
 import org.kson.tooling.ToolingDocument
 import org.kson.tooling.navigation.Branch
@@ -10,7 +12,9 @@ import org.kson.tooling.navigation.BranchStep
 import org.kson.tooling.navigation.Choice
 import org.kson.tooling.navigation.NavigatedSchema
 import org.kson.tooling.navigation.SchemaNavigator
+import org.kson.value.KsonValue
 import org.kson.value.navigation.json_pointer.JsonPointer
+import org.kson.value.toKsonValueOrNull
 import org.kson.walker.AstNodeWalker
 import org.kson.walker.NodeChildren
 import org.kson.walker.TreePointer
@@ -49,14 +53,23 @@ internal class InstanceSite(
 
     fun nodeAt(at: List<String>): AstNode? = root?.let { AstNodeWalker.navigate(it, pointerTo(at)) }
 
+    fun valueAt(at: List<String>): KsonValue? = nodeAt(at)?.toKsonValueOrNull()
+
+    /** Every schema navigation reaches at [at], with every branch kept */
+    fun candidatesAt(at: List<String>): List<NavigatedSchema> =
+        if (at == tokens) candidates else navigator.navigate(pointerTo(at), root)
+
     /**
      * Whether [schema] applies now, is under a branch still open among others, or is ruled out by a step on its trail
      * whose branch doesn't apply
      */
-    fun standing(schema: NavigatedSchema): Standing = when {
-        schema.branchTrail.any { it.branch !in it.choice.applying } -> Standing.NotApplying
-        schema.branchTrail.any { it.choice.applying.size > 1 } -> Standing.Candidate
-        else -> Standing.Applying
+    fun standing(schema: NavigatedSchema): Standing {
+        val ruledOut = schema.branchTrail.firstOrNull { it.branch !in it.choice.applying }
+        return when {
+            ruledOut != null -> Standing.NotApplying(ruledOut)
+            schema.branchTrail.any { it.choice.applying.size > 1 } -> Standing.Candidate
+            else -> Standing.Applying
+        }
     }
 
     private fun pointerTo(at: List<String>) = TreePointer<AstNode>(JsonPointer.fromTokens(at))
@@ -71,8 +84,8 @@ internal sealed interface Standing {
     /** Under a branch on its trail that is open among others */
     data object Candidate : Standing
 
-    /** Under a branch on its trail that is ruled out */
-    data object NotApplying : Standing
+    /** Under [step], the first branch on its trail that is ruled out */
+    class NotApplying(val step: BranchStep) : Standing
 }
 
 /**
@@ -87,3 +100,23 @@ internal val Choice.applying: List<Branch>
         else -> openBranches
     }
 
+/**
+ * Whether the editor keeps both outcomes of this choice open while validation picks one: an `if` whose condition the
+ * document doesn't decide yet (see [org.kson.schema.Evaluation.condition]), as when it lacks a key the guard tests
+ */
+internal val Choice.keptOpenByEditor: Boolean
+    get() = (step as? Conditional)?.condition?.condition == Decision.UNDECIDED
+
+/**
+ * Whether [other] is this very `if`, `anyOf` or `oneOf` at the same depth.  Unlike equal choices, which navigation
+ * treats as one, an equal choice elsewhere in the schema may sit under a branch that doesn't apply.
+ */
+internal fun Choice.isSameAs(other: Choice): Boolean =
+    depth == other.depth && schemaChoice.anchor === other.schemaChoice.anchor
+
+/** The schema value that marks where this choice is written: its `if` condition, or its first alternative */
+internal val SchemaChoice.anchor: KsonValue
+    get() = when (this) {
+        is SchemaChoice.By -> condition.value
+        is SchemaChoice.Among -> alternatives.first().value
+    }

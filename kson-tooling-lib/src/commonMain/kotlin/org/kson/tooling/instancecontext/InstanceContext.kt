@@ -111,9 +111,13 @@ private class Report(
     private val text: ReportText,
     private val diagnostics: List<DiagnosticMessage>
 ) {
+    private val conditionals = conditionalsAt(site)
+    private val branches = Branches(site, text, conditionals.take(MAX_CONDITIONALS))
+
     fun lines(requested: String): List<String> {
         val lines = mutableListOf("# Instance context", whereLine(requested), appliesLine())
         lines += problems()
+        lines += ConditionsSection(site, text, branches, conditionals).lines()
         if (text.cut) lines.add(3, text.cutNotice())
         return lines
     }

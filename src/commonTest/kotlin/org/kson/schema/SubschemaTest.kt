@@ -283,6 +283,45 @@ class SubschemaTest {
     }
 
     @Test
+    fun aSubschemaIsDeclaredWhereItIsWrittenBeforeItsRefsAreFollowed() {
+        val root = kson(
+            $$"""
+                {
+                  "properties": { "near": { "$ref": "#/definitions/middle" } },
+                  "definitions": {
+                    "middle": { "$ref": "#/definitions/far" },
+                    "far": { "type": "string" }
+                  }
+                }
+            """.trimIndent()
+        )
+
+        val near = IndexedSchemaDocuments(SchemaDocument(root)).resolvedRootSchema.subschemas
+            .single { it.applies == Applies.Property("near") }
+
+        assertEquals("/properties/near", near.declared.pointer.pointerString)
+        assertEquals("/definitions/far", near.resolved.pointer.pointerString)
+    }
+
+    @Test
+    fun theSchemaARefNamesBesideOtherKeywordsIsDeclaredAsItself() {
+        val root = kson(
+            $$"""
+                {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "$ref": "#/$defs/base",
+                  "$defs": { "base": { "type": "object" } }
+                }
+            """.trimIndent()
+        )
+
+        val target = IndexedSchemaDocuments(SchemaDocument(root)).resolvedRootSchema.subschemas.single { it.keyword == $$"$ref" }
+
+        assertEquals($$"/$defs/base", target.declared.pointer.pointerString)
+        assertSame(target.declared, target.resolved)
+    }
+
+    @Test
     fun pointersEscapeSlashesAndTildesInNames() {
         val root = kson(
             $$"""
