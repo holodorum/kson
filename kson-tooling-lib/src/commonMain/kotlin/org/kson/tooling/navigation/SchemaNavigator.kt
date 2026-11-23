@@ -22,8 +22,15 @@ import org.kson.walker.TreePointer
 import org.kson.walker.navigate
 import org.kson.walker.nodesAlong
 
-/** A [schema] found by navigation, with the branches taken to reach it. */
-internal data class NavigatedSchema(val schema: SchemaNode, val branchTrail: List<BranchStep> = emptyList()) {
+/**
+ * A [schema] found by navigation, with the branches taken to reach it.  [declaration] is the schema as written where
+ * navigation found it: [schema] itself, or the schema whose `$ref`s lead to it.
+ */
+internal data class NavigatedSchema(
+    val schema: SchemaNode,
+    val branchTrail: List<BranchStep> = emptyList(),
+    val declaration: SchemaNode
+) {
     val value: KsonValue get() = schema.value
     val endsAtUnresolvedRef: Boolean get() = schema.endsAtUnresolvedRef
     val propertySubschemas: PropertySubschemas by lazy { PropertySubschemas(schema.subschemas) }
@@ -35,6 +42,24 @@ internal class PropertySubschemas(subschemas: List<Subschema>) {
         subschemas.filter { it.applies is Applies.Property }.groupBy { (it.applies as Applies.Property).name }
     val byPattern: List<Subschema> = subschemas.filter { it.applies is Applies.PatternProperty }
     val forOthers: List<Subschema> = subschemas.filter { it.applies == Applies.OtherProperties }
+
+    /** Returns the subschemas that validate the instance's property named [name]. */
+    fun forProperty(name: String): List<Subschema> {
+        val named = byName[name].orEmpty() +
+            byPattern.filter { patternMatches((it.applies as Applies.PatternProperty).pattern, name) }
+        return named.ifEmpty { forOthers }
+    }
+
+    /**
+     * Whether [pattern] matches [name].  An invalid regex matches nothing — Throwable also catches JavaScript
+     * SyntaxError and other platform-specific errors.
+     */
+    private fun patternMatches(pattern: String, name: String): Boolean =
+        try {
+            Regex(pattern).containsMatchIn(name)
+        } catch (_: Throwable) {
+            false
+        }
 }
 
 /** Navigation took [branch] of [choice], whose [resolved][Subschema.resolved] subschema is [branchSchema]. */
@@ -154,7 +179,7 @@ internal class SchemaNavigator(
         documentPointer: TreePointer<AstNode>,
         documentAst: AstNode? = null
     ): List<NavigatedSchema> {
-        val root = NavigatedSchema(indexedDocuments.resolvedRootSchema)
+        val root = NavigatedSchema(indexedDocuments.resolvedRootSchema, declaration = indexedDocuments.rootSchema)
 
         // the bare tokens step the schema by name; the document is walked along the tagged pointer
         val tokens = documentPointer.pointer.tokens
@@ -233,38 +258,20 @@ internal class SchemaNavigator(
                 (subschema.applies as? Applies.ItemsFrom)?.let { it.start <= index } == true
             }
 
-    /** Returns the subschemas that validate the instance's property named [token]. */
-    private fun propertySchemas(propertySubschemas: PropertySubschemas, token: String): List<Subschema> {
-        val named = propertySubschemas.byName[token].orEmpty() +
-            propertySubschemas.byPattern.filter { patternMatches((it.applies as Applies.PatternProperty).pattern, token) }
-        return named.ifEmpty { propertySubschemas.forOthers }
-    }
-
     /**
      * Structural step by one pointer token, to the subschemas that validate the list item at [arrayIndex], or the
-     * property named [token] when [arrayIndex] is null.  No combinator / conditional logic — [flatten] handles
-     * branching.
+     * property named [token] when [arrayIndex] is null (see [PropertySubschemas.forProperty]).  No combinator /
+     * conditional logic — [flatten] handles branching.
      */
     private fun stepInto(navigated: NavigatedSchema, token: String, arrayIndex: Int?): List<NavigatedSchema> {
         if (carryDeadEnds && (navigated.value.isFalseSchema || navigated.endsAtUnresolvedRef)) return listOf(navigated)
         val stepped = if (arrayIndex != null) {
             listOfNotNull(itemSchema(navigated.schema.subschemas, arrayIndex))
         } else {
-            propertySchemas(navigated.propertySubschemas, token)
+            navigated.propertySubschemas.forProperty(token)
         }
-        return stepped.map { NavigatedSchema(it.resolved, navigated.branchTrail) }
+        return stepped.map { NavigatedSchema(it.resolved, navigated.branchTrail, it.declared) }
     }
-
-    /**
-     * Whether [pattern] matches [token].  An invalid regex matches nothing — Throwable also catches JavaScript
-     * SyntaxError and other platform-specific errors.
-     */
-    private fun patternMatches(pattern: String, token: String): Boolean =
-        try {
-            Regex(pattern).containsMatchIn(token)
-        } catch (_: Throwable) {
-            false
-        }
 
     /**
      * Flatten a schema's top-level branches, narrowing each by [evaluation], the record of
@@ -307,7 +314,8 @@ internal class SchemaNavigator(
         val results = mutableListOf(navigated)
 
         fun addBranch(branch: KeptBranch) {
-            val navigatedBranch = NavigatedSchema(branch.schema, navigated.branchTrail + listOfNotNull(branch.step))
+            val trail = navigated.branchTrail + listOfNotNull(branch.step)
+            val navigatedBranch = NavigatedSchema(branch.subschema.resolved, trail, branch.subschema.declared)
             results.addAll(flatten(navigatedBranch, branch.evaluation, depth, inProgress))
         }
 
@@ -324,10 +332,10 @@ internal class SchemaNavigator(
     }
 
     /**
-     * A schema that [flatten] keeps and flattens in turn: the [schema], the [step] taking it if it is a branch of a
-     * choice, and its [evaluation] against the same document value
+     * A subschema that [flatten] keeps and flattens in turn: the [subschema], the [step] taking it if it is a branch of
+     * a choice, and the [evaluation] of what it resolves to against the same document value
      */
-    private class KeptBranch(val schema: SchemaNode, val step: BranchStep?, val evaluation: Lazy<Evaluation?>)
+    private class KeptBranch(val subschema: Subschema, val step: BranchStep?, val evaluation: Lazy<Evaluation?>)
 
     /**
      * Returns the branches in [alternatives], the subschemas of one `oneOf` or `anyOf`, that the document leaves open,
@@ -347,7 +355,7 @@ internal class SchemaNavigator(
         val choice = Choice(checkNotNull(alternatives.first().choice), depth, openBranches.values.toList(), union)
         return openBranches.map { (subschema, branch) ->
             val branchEvaluation = lazy { union.value?.branchAt(branch.index)?.resolved }
-            KeptBranch(subschema.resolved, BranchStep(choice, branch, subschema.resolved), branchEvaluation)
+            KeptBranch(subschema, BranchStep(choice, branch, subschema.resolved), branchEvaluation)
         }
     }
 
@@ -365,7 +373,7 @@ internal class SchemaNavigator(
             } else {
                 lazy { evaluation.value?.ref?.target?.resolved }
             }
-            KeptBranch(subschema.resolved, step = null, inPlaceEvaluation)
+            KeptBranch(subschema, step = null, inPlaceEvaluation)
         }
     }
 
@@ -395,7 +403,7 @@ internal class SchemaNavigator(
         val choice = Choice(checkNotNull(condition.choice), depth, openBranches, conditional)
         fun outcome(applies: Applies, branch: Branch, outcomeEvaluation: () -> Evaluation?) =
             subschemas.firstOrNull { it.applies == applies }?.takeIf { branch in openBranches }
-                ?.let { KeptBranch(it.resolved, BranchStep(choice, branch, it.resolved), lazy(outcomeEvaluation)) }
+                ?.let { KeptBranch(it, BranchStep(choice, branch, it.resolved), lazy(outcomeEvaluation)) }
         return listOfNotNull(
             outcome(Applies.Then, Branch.Then) { conditional.value?.then?.resolved },
             outcome(Applies.Else, Branch.Else) { conditional.value?.otherwise?.resolved }

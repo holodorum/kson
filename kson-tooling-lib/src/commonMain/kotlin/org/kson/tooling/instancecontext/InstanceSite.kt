@@ -72,6 +72,21 @@ internal class InstanceSite(
         }
     }
 
+    /**
+     * The steps of [schema]'s trail that are not settled into applying now: open, ruled out, or after a step the editor
+     * rules out, as the editor never reaches their choices (see [rulesOut]).  Schemas with the same such steps apply
+     * together whenever those branches are taken; none means [schema] applies now.
+     */
+    fun unsettled(schema: NavigatedSchema): List<BranchStep> {
+        val firstRuledOut = schema.branchTrail.indexOfFirst(::rulesOut)
+        return schema.branchTrail.filterIndexed { index, step ->
+            firstRuledOut in 0 until index || step.choice.applying != listOf(step.branch)
+        }
+    }
+
+    /** Whether [step]'s branch could still be taken: it is open among others */
+    fun isOpen(step: BranchStep): Boolean = step.choice.applying.let { step.branch in it && it.size > 1 }
+
     private fun pointerTo(at: List<String>) = TreePointer<AstNode>(JsonPointer.fromTokens(at))
 }
 
@@ -106,6 +121,9 @@ internal val Choice.applying: List<Branch>
  */
 internal val Choice.keptOpenByEditor: Boolean
     get() = (step as? Conditional)?.condition?.condition == Decision.UNDECIDED
+
+/** Whether the editor rules [step]'s branch out, as validation does: navigation that narrows never goes past it */
+internal fun rulesOut(step: BranchStep): Boolean = step.branch !in step.choice.applying && !step.choice.keptOpenByEditor
 
 /**
  * Whether [other] is this very `if`, `anyOf` or `oneOf` at the same depth.  Unlike equal choices, which navigation

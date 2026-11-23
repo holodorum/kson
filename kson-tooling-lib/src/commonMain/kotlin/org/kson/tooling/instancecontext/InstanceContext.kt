@@ -118,6 +118,7 @@ private class Report(
         val lines = mutableListOf("# Instance context", whereLine(requested), appliesLine())
         lines += problems()
         lines += ConditionsSection(site, text, branches, conditionals).lines()
+        lines += AllowedSection(site, text, branches).lines()
         if (text.cut) lines.add(3, text.cutNotice())
         return lines
     }

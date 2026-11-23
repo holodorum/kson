@@ -124,4 +124,23 @@ internal class Branches(
             }
         }
     }
+
+    /**
+     * Where [step], one of the steps of [path], stands now: open among others, or ruled out and why.  After a step of
+     * [path] that the editor rules out, the editor never reaches [step]'s choice, so only what it would take is said.
+     */
+    fun state(step: BranchStep, path: List<BranchStep>): String {
+        val choice = step.choice
+        val reached = path.takeWhile { it !== step }.none(::rulesOut)
+        val alternative = step.branch is Branch.Index
+        val editor = if (choice.keptOpenByEditor) "; the editor keeps it open" else ""
+        return when {
+            !reached && alternative -> "one of ${choice.openBranches.size} options"
+            !reached -> "when its guard ${if (step.branch == Branch.Then) "holds" else "fails"}"
+            step.branch in choice.applying -> if (alternative) "one of ${choice.applying.size} open options" else "undetermined now"
+            step.branch == Branch.Then -> "the guard does not hold now$editor"
+            step.branch == Branch.Else -> "the guard holds now$editor"
+            else -> "ruled out now"
+        }
+    }
 }

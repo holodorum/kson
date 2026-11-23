@@ -324,10 +324,11 @@ object KsonTooling {
      * What a schema requires at one location of a document, in one bounded report for an agent about to edit there.
      *
      * The report gives the schemas that govern the location, the conditional rules there with what decides them now,
-     * and the diagnostics [validateDocument] gives inside the nearest object or array, each line written to be read
-     * without the schema at hand.  Schemas are found as for hover and completions.  Whether one applies now follows
-     * validation, which decides an `if` that the editor still keeps open while the document lacks a value its guard
-     * tests; the report says so where they differ.  Its text calls the parameters `instance_pointer` and `max_bytes`.
+     * the keys or values allowed there as JSON insert text, and the diagnostics [validateDocument] gives inside the
+     * nearest object or array, each line written to be read without the schema at hand.  Schemas are found as for hover
+     * and completions.  Whether one applies now follows validation, which decides an `if` that the editor still keeps
+     * open while the document lacks a value its guard tests; the report says so where they differ.  Its text calls the
+     * parameters `instance_pointer` and `max_bytes`.
      *
      * @param document The pre-parsed document, which need not have a value at [instancePointer] yet
      * @param schema The pre-parsed schema for the document.  One with syntax errors gets no report, as what is read
