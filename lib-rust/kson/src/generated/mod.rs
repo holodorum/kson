@@ -380,7 +380,7 @@ impl Message {
 
 impl Message {
 
-
+    /// The text of this message: its [headline], then the text of the listings that explain it, if any
     pub fn message(
         &self,
     ) -> String {
@@ -468,8 +468,30 @@ impl Message {
         FromKotlinObject::from_kotlin_object(result)
     }
 
-    /// Render this message as human-readable text. Note that start/end [Position]
-    /// are 0-based, while the line and column rendered here are 1-based.
+    /// What this message says, without the listings that explain it
+    pub fn headline(
+        &self,
+    ) -> String {
+        let self_ptr = self.to_kotlin_object();
+        let self_obj = self_ptr.as_kotlin_object();
+
+
+        let (_, _detach_guard) = util::attach_thread_to_java_vm();
+        let result = call_jvm_function!(
+            util,
+            c"org/kson/Message",
+            c"getHeadline",
+            c"()Ljava/lang/String;",
+            CallObjectMethod,
+            self_obj,
+
+        );
+
+        FromKotlinObject::from_kotlin_object(result)
+    }
+
+    /// Render this message as human-readable text: its [headline] and where it starts, then the listings that explain
+    /// it. Note that start/end [Position] are 0-based, while the line and column rendered here are 1-based.
     pub fn render(
         &self,
     ) -> String {

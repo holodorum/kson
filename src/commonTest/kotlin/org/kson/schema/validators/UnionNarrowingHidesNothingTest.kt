@@ -37,7 +37,7 @@ class UnionNarrowingHidesNothingTest : JsonSchemaTest {
                     required:
                       - needs_other
             """.trimIndent(),
-            listOf(SCHEMA_REQUIRED_PROPERTY_MISSING, SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
+            listOf(SCHEMA_REQUIRED_PROPERTY_MISSING)
         )
 
         assertEquals("Missing required properties: needs_pinned", errors[0].message.toString())
@@ -45,7 +45,7 @@ class UnionNarrowingHidesNothingTest : JsonSchemaTest {
             "Other sub-schemas tried:\n" +
                 "- Other:\n" +
                 "    - Missing required properties: needs_other (1:1)",
-            errors[1].message.toString()
+            errors[0].related.single().summary.toString()
         )
     }
 
@@ -91,7 +91,7 @@ class UnionNarrowingHidesNothingTest : JsonSchemaTest {
                       - clientId
                     additionalProperties: false
             """.trimIndent(),
-            listOf(SCHEMA_ENUM_VALUE_NOT_ALLOWED, SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
+            listOf(SCHEMA_ENUM_VALUE_NOT_ALLOWED)
         )
 
         assertEquals("Value must be one of: \"client_credentials\", \"authorization_code\"", errors[0].message.toString())
@@ -101,7 +101,7 @@ class UnionNarrowingHidesNothingTest : JsonSchemaTest {
                 "    - Additional property 'clientId' is not allowed in ApiKeyAuth. Allowed properties: apiKey, location (1:1)\n" +
                 "    - Additional property 'grantType' is not allowed in ApiKeyAuth. Allowed properties: apiKey, location (2:1)\n" +
                 "    - Missing required properties: apiKey (1:1)",
-            errors[1].message.toString()
+            errors[0].related.single().summary.toString()
         )
     }
 
@@ -134,7 +134,7 @@ class UnionNarrowingHidesNothingTest : JsonSchemaTest {
                     required:
                       - y
             """.trimIndent(),
-            listOf(SCHEMA_ENUM_VALUE_NOT_ALLOWED, SCHEMA_SUB_SCHEMA_ERRORS)
+            listOf(SCHEMA_ENUM_VALUE_NOT_ALLOWED)
         )
 
         assertEquals("Value must be one of: \"a\", \"common\", \"b\"", errors[0].message.toString())
@@ -146,7 +146,7 @@ class UnionNarrowingHidesNothingTest : JsonSchemaTest {
                 "- B:\n" +
                 "    - Value must be one of: \"b\", \"common\" (1:7)\n" +
                 "    - Missing required properties: y (1:1)",
-            errors[1].message.toString()
+            errors[0].related.single().summary.toString()
         )
     }
 
@@ -201,7 +201,7 @@ class UnionNarrowingHidesNothingTest : JsonSchemaTest {
                       - version
                       - kind
             """.trimIndent(),
-            listOf(SCHEMA_ENUM_VALUE_NOT_ALLOWED, SCHEMA_SUB_SCHEMA_ERRORS)
+            listOf(SCHEMA_ENUM_VALUE_NOT_ALLOWED)
         )
 
         assertEquals("Value must be one of: 1", errors[0].message.toString())
@@ -214,7 +214,7 @@ class UnionNarrowingHidesNothingTest : JsonSchemaTest {
                 "    - Value must be exactly equal to 1 (1:10)\n" +
                 "    - Value must be exactly equal to \"B\" (2:7)\n" +
                 "    - Missing required properties: beta (3:9)",
-            errors[1].message.toString()
+            errors[0].related.single().summary.toString()
         )
     }
 
@@ -268,7 +268,7 @@ class UnionNarrowingHidesNothingTest : JsonSchemaTest {
                     required:
                       - z
             """.trimIndent(),
-            listOf(SCHEMA_REQUIRED_PROPERTY_MISSING, SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
+            listOf(SCHEMA_REQUIRED_PROPERTY_MISSING)
         )
 
         assertEquals("Missing required properties: z", errors[0].message.toString())
@@ -279,7 +279,7 @@ class UnionNarrowingHidesNothingTest : JsonSchemaTest {
                 "    - Missing required properties: x (1:1)\n" +
                 "- B:\n" +
                 "    - Value must be exactly equal to \"b\" (1:7)",
-            errors[1].message.toString()
+            errors[0].related.single().summary.toString()
         )
     }
 
@@ -324,7 +324,7 @@ class UnionNarrowingHidesNothingTest : JsonSchemaTest {
                           - type
                           - id
                 """.trimIndent(),
-                listOf(SCHEMA_REQUIRED_PROPERTY_MISSING, noMatchType, SCHEMA_SUB_SCHEMA_ERRORS)
+                listOf(SCHEMA_REQUIRED_PROPERTY_MISSING, noMatchType)
             )
 
             assertEquals("Missing required properties: id", errors[0].message.toString())
@@ -334,7 +334,7 @@ class UnionNarrowingHidesNothingTest : JsonSchemaTest {
                     "    - Value must be exactly equal to \"m\" (2:7)\n" +
                     "- B:\n" +
                     "    - Value must be exactly equal to \"b\" (1:7)",
-                errors[2].message.toString()
+                errors[1].related.single().summary.toString()
             )
         }
     }
@@ -371,14 +371,14 @@ class UnionNarrowingHidesNothingTest : JsonSchemaTest {
                       x:
                         type: number
             """.trimIndent(),
-            listOf(SCHEMA_VALUE_TYPE_MISMATCH, SCHEMA_REQUIRED_PROPERTY_MISSING, SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
+            listOf(SCHEMA_VALUE_TYPE_MISMATCH, SCHEMA_REQUIRED_PROPERTY_MISSING)
         )
 
         assertEquals(
             "Other sub-schemas tried:\n" +
                 "- B:\n" +
                 "    - Property 'x': Expected one of: number, but got: string (2:4)",
-            errors[2].message.toString()
+            errors[0].related.single().summary.toString()
         )
     }
 
@@ -411,7 +411,7 @@ class UnionNarrowingHidesNothingTest : JsonSchemaTest {
                       x:
                         type: number
             """.trimIndent(),
-            listOf(SCHEMA_VALUE_TYPE_MISMATCH, SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
+            listOf(SCHEMA_VALUE_TYPE_MISMATCH)
         )
 
         assertEquals("Property 'x': Expected one of: number, but got: string", errors[0].message.toString())
@@ -420,7 +420,7 @@ class UnionNarrowingHidesNothingTest : JsonSchemaTest {
                 "- B:\n" +
                 "    - Value must be exactly equal to \"b\" (1:7)\n" +
                 "    - Property 'x': Expected one of: number, but got: string (2:4)",
-            errors[1].message.toString()
+            errors[0].related.single().summary.toString()
         )
     }
 }

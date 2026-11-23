@@ -41,8 +41,7 @@ class AnyOfValidatorTest : JsonSchemaTest {
             """.trimIndent(),
             listOf(
                 SCHEMA_VALUE_TYPE_MISMATCH,
-                SCHEMA_ANY_OF_VALIDATION_FAILED,
-                SCHEMA_SUB_SCHEMA_ERRORS
+                SCHEMA_ANY_OF_VALIDATION_FAILED
             )
         )
 
@@ -51,7 +50,7 @@ class AnyOfValidatorTest : JsonSchemaTest {
                 "- JSON Object Schema: no errors beyond those reported separately\n" +
                 "- JSON Object Schema:\n" +
                 "    - Missing required properties: required_prop (1:1)",
-            errors[2].message.toString()
+            errors[1].related.single().summary.toString()
         )
     }
 
@@ -79,24 +78,26 @@ class AnyOfValidatorTest : JsonSchemaTest {
                     required:
                       - required_branch_2
                 """.trimIndent()
-        assertKsonSchemaErrors(
+        val presenceMatched = assertKsonSchemaErrors(
             """
                 description: "describer"
                 think: false
             """.trimIndent(),
             anyOfSchemaRequired,
             listOf(
-                SCHEMA_VALUE_TYPE_MISMATCH, SCHEMA_REQUIRED_PROPERTY_MISSING, SCHEMA_OTHER_SUB_SCHEMA_ERRORS
+                SCHEMA_VALUE_TYPE_MISMATCH, SCHEMA_REQUIRED_PROPERTY_MISSING
             ))
+        assertListings(presenceMatched[0], SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
 
-        assertKsonSchemaErrors(
+        val unmatched = assertKsonSchemaErrors(
             """
                 description: "describer"
             """.trimIndent(),
             anyOfSchemaRequired,
             listOf(
-                SCHEMA_ANY_OF_VALIDATION_FAILED, SCHEMA_SUB_SCHEMA_ERRORS
+                SCHEMA_ANY_OF_VALIDATION_FAILED
             ))
+        assertListings(unmatched[0], SCHEMA_SUB_SCHEMA_ERRORS)
     }
 
     @Test
@@ -131,12 +132,11 @@ class AnyOfValidatorTest : JsonSchemaTest {
                     additionalProperties: false
             """.trimIndent(),
             listOf(
-                SCHEMA_ANY_OF_VALIDATION_FAILED,
-                SCHEMA_SUB_SCHEMA_ERRORS
+                SCHEMA_ANY_OF_VALIDATION_FAILED
             )
         )
 
-        val subSchemaMessage = errors[1].message.toString()
+        val subSchemaMessage = errors[0].related.single().summary.toString()
         assertContains(subSchemaMessage, "- NumberModel:\n    - Property 'value': Expected one of: number, but got: string (2:8)")
         assertContains(subSchemaMessage, "- BooleanModel:\n    - Property 'value': Expected one of: boolean, but got: string (2:8)")
     }
@@ -181,16 +181,15 @@ class AnyOfValidatorTest : JsonSchemaTest {
                       - kind
             """.trimIndent(),
             listOf(
-                SCHEMA_REQUIRED_PROPERTY_MISSING,
-                SCHEMA_OTHER_SUB_SCHEMA_ERRORS
+                SCHEMA_REQUIRED_PROPERTY_MISSING
             ),
             listOf(
-                Location(Coordinates(1, 8), Coordinates(1, 10), 18, 20),
-                Location(Coordinates(0, 0), Coordinates(0, 5), 0, 5)
+                Location(Coordinates(1, 8), Coordinates(1, 10), 18, 20)
             )
         )
 
         assertEquals("Missing required properties: alpha", errors[0].message.toString())
+        assertListings(errors[0], SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
     }
 
     /**
@@ -242,13 +241,12 @@ class AnyOfValidatorTest : JsonSchemaTest {
                       - gamma
             """.trimIndent(),
             listOf(
-                SCHEMA_ANY_OF_VALIDATION_FAILED,
-                SCHEMA_SUB_SCHEMA_ERRORS,
-                SCHEMA_OTHER_SUB_SCHEMA_ERRORS
+                SCHEMA_ANY_OF_VALIDATION_FAILED
             )
         )
 
-        val report = errors[1].message.toString()
+        assertListings(errors[0], SCHEMA_SUB_SCHEMA_ERRORS, SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
+        val report = errors[0].related[0].summary.toString()
         assertContains(report, "BranchA")
         assertContains(report, "BranchB")
         assertFalse(report.contains("BranchC"))
@@ -256,7 +254,7 @@ class AnyOfValidatorTest : JsonSchemaTest {
             "Other sub-schemas tried:\n" +
                 "- BranchC:\n" +
                 "    - Missing required properties: gamma (1:1)",
-            errors[2].message.toString()
+            errors[0].related[1].summary.toString()
         )
     }
 
@@ -296,11 +294,12 @@ class AnyOfValidatorTest : JsonSchemaTest {
             params: {}
         """.trimIndent()
 
-        assertKsonSchemaErrors(
+        val fullErrors = assertKsonSchemaErrors(
             document,
             closedUnion,
-            listOf(SCHEMA_ENUM_VALUE_NOT_ALLOWED, SCHEMA_SUB_SCHEMA_ERRORS)
+            listOf(SCHEMA_ENUM_VALUE_NOT_ALLOWED)
         )
+        assertListings(fullErrors[0], SCHEMA_SUB_SCHEMA_ERRORS)
 
         assertKsonSchemaErrors(
             document,
@@ -329,7 +328,7 @@ class AnyOfValidatorTest : JsonSchemaTest {
         val fullErrors = assertKsonSchemaErrors(
             document,
             union,
-            listOf(SCHEMA_ANY_OF_VALIDATION_FAILED, SCHEMA_SUB_SCHEMA_ERRORS)
+            listOf(SCHEMA_ANY_OF_VALIDATION_FAILED)
         )
         assertEquals(
             "Value matches none of these sub-schemas:\n" +
@@ -337,7 +336,7 @@ class AnyOfValidatorTest : JsonSchemaTest {
                 "    - Value must be exactly equal to \"fast\" (1:8)\n" +
                 "- Other:\n" +
                 "    - Property 'mode': Expected one of: number, but got: string (1:8)",
-            fullErrors[1].message.toString()
+            fullErrors[0].related.single().summary.toString()
         )
 
         val partialErrors = assertKsonSchemaErrors(

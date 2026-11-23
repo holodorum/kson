@@ -11,9 +11,10 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * The exact messages a failed union leads with.  In [ValidationMode.FULL] the other branches are listed after
- * them, which these tests don't pin down.  [org.kson.parser.MessageSink] de-duplicates by message type and text,
- * and so does the search for errors common to every branch, so what reads the same must also be the same type.
+ * The exact messages a failed union leads with.  In [ValidationMode.FULL] the branches are also listed, in listings
+ * that explain one of these messages, which these tests don't pin down.  [org.kson.parser.MessageSink] keeps one of
+ * the messages with the same location, type and text, and so does the search for errors common to every branch, so
+ * what reads the same must also be the same type.
  */
 class UnionNarrowingMessagesTest : JsonSchemaTest {
     private fun reported(schema: String, document: String, mode: ValidationMode): List<Pair<String, Location>> {

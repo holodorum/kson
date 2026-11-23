@@ -43,8 +43,7 @@ class OneOfValidatorTest : JsonSchemaTest {
             """.trimIndent(),
             listOf(
                 SCHEMA_VALUE_TYPE_MISMATCH,
-                SCHEMA_ONE_OF_VALIDATION_FAILED,
-                SCHEMA_SUB_SCHEMA_ERRORS
+                SCHEMA_ONE_OF_VALIDATION_FAILED
             )
         )
 
@@ -53,7 +52,7 @@ class OneOfValidatorTest : JsonSchemaTest {
                 "- JSON Object Schema: no errors beyond those reported separately\n" +
                 "- JSON Object Schema:\n" +
                 "    - Missing required properties: required_prop (1:1)",
-            errors[2].message.toString()
+            errors[1].related.single().summary.toString()
         )
     }
 
@@ -85,12 +84,12 @@ class OneOfValidatorTest : JsonSchemaTest {
                       - required_prop
             """.trimIndent(),
             listOf(
-                SCHEMA_VALUE_TYPE_MISMATCH,
-                SCHEMA_OTHER_SUB_SCHEMA_ERRORS
+                SCHEMA_VALUE_TYPE_MISMATCH
             )
         )
 
         assertFalse(errors[0].message.toString().contains("required_prop"))
+        assertListings(errors[0], SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
     }
 
     /**
@@ -155,7 +154,7 @@ class OneOfValidatorTest : JsonSchemaTest {
         val fullErrors = assertKsonSchemaErrors(
             document,
             schema,
-            listOf(SCHEMA_VALUE_TYPE_MISMATCH, SCHEMA_ONE_OF_VALIDATION_FAILED, SCHEMA_SUB_SCHEMA_ERRORS)
+            listOf(SCHEMA_VALUE_TYPE_MISMATCH, SCHEMA_ONE_OF_VALIDATION_FAILED)
         )
         assertEquals("Property 'x': Expected one of: number, but got: string", fullErrors[0].message.toString())
         assertEquals(
@@ -164,7 +163,7 @@ class OneOfValidatorTest : JsonSchemaTest {
                 "    - Property 'y': Expected one of: number, but got: string (2:4)\n" +
                 "- XZ:\n" +
                 "    - Property 'z': Expected one of: number, but got: string (3:4)",
-            fullErrors[2].message.toString()
+            fullErrors[1].related.single().summary.toString()
         )
 
         val partialErrors = assertKsonSchemaErrors(
@@ -178,7 +177,7 @@ class OneOfValidatorTest : JsonSchemaTest {
 
     @Test
     fun testOneOfWithoutDiscriminatorReportsSubSchemaErrors() {
-        assertKsonSchemaErrors(
+        val errors = assertKsonSchemaErrors(
             """
                 value: "hello"
             """.trimIndent(),
@@ -192,15 +191,15 @@ class OneOfValidatorTest : JsonSchemaTest {
                         type: boolean
             """.trimIndent(),
             listOf(
-                SCHEMA_ONE_OF_VALIDATION_FAILED,
-                SCHEMA_SUB_SCHEMA_ERRORS
+                SCHEMA_ONE_OF_VALIDATION_FAILED
             )
         )
+        assertListings(errors[0], SCHEMA_SUB_SCHEMA_ERRORS)
     }
 
     /**
-     * Branch `Q` fails its own `oneOf`, so `Q`'s errors include that union's report: the report's
-     * location follows its first line, and its bullets are indented beneath it.
+     * Branch `Q` fails its own `oneOf`, so `Q`'s errors include that union's no-match error: its
+     * location follows its first line, and the listing that explains it is indented beneath it.
      */
     @Test
     fun testOneOfNestsABranchsOwnUnionReport() {
@@ -225,7 +224,7 @@ class OneOfValidatorTest : JsonSchemaTest {
                           z:
                             type: boolean
             """.trimIndent(),
-            listOf(SCHEMA_ONE_OF_VALIDATION_FAILED, SCHEMA_SUB_SCHEMA_ERRORS)
+            listOf(SCHEMA_ONE_OF_VALIDATION_FAILED)
         )
 
         assertEquals(
@@ -234,12 +233,12 @@ class OneOfValidatorTest : JsonSchemaTest {
                 "    - Missing required properties: p (1:1)\n" +
                 "- Q:\n" +
                 "    - Value must match exactly one of the specified schemas (1:1)\n" +
-                "    - Value matches none of these sub-schemas: (1:1)\n" +
+                "      Value matches none of these sub-schemas: (1:1)\n" +
                 "      - Q1:\n" +
                 "          - Property 'z': Expected one of: string, but got: integer (1:4)\n" +
                 "      - Q2:\n" +
                 "          - Property 'z': Expected one of: boolean, but got: integer (1:4)",
-            errors[1].message.toString()
+            errors[0].related.single().summary.toString()
         )
     }
 }

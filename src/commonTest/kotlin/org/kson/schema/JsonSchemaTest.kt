@@ -73,6 +73,14 @@ interface JsonSchemaTest {
         return parseResult.messages
     }
 
+    /**
+     * Asserts that [explained] is explained by listings under [headings], in order, such as a failed union's
+     * [MessageType.SCHEMA_SUB_SCHEMA_ERRORS]
+     */
+    fun assertListings(explained: LoggedMessage, vararg headings: MessageType) {
+        assertEquals(headings.toList(), explained.related.map { it.summary.type }, "the listings explaining $explained")
+    }
+
     fun assertKsonSchemaErrorAtLocation(
         ksonSource: String,
         schemaJson: String,

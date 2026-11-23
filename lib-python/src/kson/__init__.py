@@ -452,6 +452,7 @@ class Message(KotlinObjectBase):
     def message(
         self,
     ) -> str:
+        """The text of this message: its [headline], then the text of the listings that explain it, if any"""
 
 
         jni_ref = self._jni_ref
@@ -517,11 +518,29 @@ class Message(KotlinObjectBase):
 
         return cast(Any, (lambda x0: _from_kotlin_object(Position, x0))(result))
 
+    def headline(
+        self,
+    ) -> str:
+        """What this message says, without the listings that explain it"""
+
+
+        jni_ref = self._jni_ref
+        result = _call_method(
+            b"org/kson/Message",
+            jni_ref,
+            b"getHeadline",
+            b"()Ljava/lang/String;",
+            "ObjectMethod",
+            []
+        )
+
+        return cast(Any, (_java_string_to_python_str)(result))
+
     def render(
         self,
     ) -> str:
-        """Render this message as human-readable text. Note that start/end [Position]
-        are 0-based, while the line and column rendered here are 1-based.
+        """Render this message as human-readable text: its [headline] and where it starts, then the listings that explain
+        it. Note that start/end [Position] are 0-based, while the line and column rendered here are 1-based.
         """
 
 

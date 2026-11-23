@@ -134,12 +134,12 @@ class OneOfEliminationTest : JsonSchemaTest {
                       - value
             """.trimIndent(),
             listOf(
-                SCHEMA_REQUIRED_PROPERTY_MISSING,
-                SCHEMA_OTHER_SUB_SCHEMA_ERRORS
+                SCHEMA_REQUIRED_PROPERTY_MISSING
             )
         )
 
         assertEquals("Missing required properties: value", errors[0].message.toString())
+        assertListings(errors[0], SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
     }
 
     @Test
@@ -151,12 +151,12 @@ class OneOfEliminationTest : JsonSchemaTest {
             """.trimIndent(),
             duplicateConstUnion,
             listOf(
-                SCHEMA_REQUIRED_PROPERTY_MISSING,
-                SCHEMA_OTHER_SUB_SCHEMA_ERRORS
+                SCHEMA_REQUIRED_PROPERTY_MISSING
             )
         )
 
         assertContains(errors[0].message.toString(), "p3")
+        assertListings(errors[0], SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
         assertFalse(errors[0].message.toString().contains("p1"))
         assertFalse(errors[0].message.toString().contains("p2"))
     }
@@ -172,10 +172,11 @@ class OneOfEliminationTest : JsonSchemaTest {
                 version: 2
             """.trimIndent(),
             unionWithEliminatedDuplicatePin,
-            listOf(SCHEMA_REQUIRED_PROPERTY_MISSING, SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
+            listOf(SCHEMA_REQUIRED_PROPERTY_MISSING)
         )
 
         assertEquals("Missing required properties: alpha", errors[0].message.toString())
+        assertListings(errors[0], SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
     }
 
     /**
@@ -190,10 +191,11 @@ class OneOfEliminationTest : JsonSchemaTest {
                 beta: "present"
             """.trimIndent(),
             unionWithEliminatedDuplicatePin,
-            listOf(SCHEMA_REQUIRED_PROPERTY_MISSING, SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
+            listOf(SCHEMA_REQUIRED_PROPERTY_MISSING)
         )
 
         assertEquals("Missing required properties: alpha", errors[0].message.toString())
+        assertListings(errors[0], SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
     }
 
     /**
@@ -208,17 +210,16 @@ class OneOfEliminationTest : JsonSchemaTest {
             """.trimIndent(),
             duplicateConstUnion,
             listOf(
-                SCHEMA_ENUM_VALUE_NOT_ALLOWED,
-                SCHEMA_SUB_SCHEMA_ERRORS
+                SCHEMA_ENUM_VALUE_NOT_ALLOWED
             ),
             listOf(
                 // the enum error hangs off the `kind` value `Z`
-                Location(Coordinates(0, 7), Coordinates(0, 8), 7, 8),
-                Location(Coordinates(0, 0), Coordinates(0, 5), 0, 5)
+                Location(Coordinates(0, 7), Coordinates(0, 8), 7, 8)
             )
         )
 
         assertEquals("Value must be one of: \"A\", \"B\"", errors[0].message.toString())
+        assertListings(errors[0], SCHEMA_SUB_SCHEMA_ERRORS)
     }
 
     @Test
@@ -257,18 +258,18 @@ class OneOfEliminationTest : JsonSchemaTest {
             """.trimIndent(),
             listOf(
                 SCHEMA_ENUM_VALUE_NOT_ALLOWED,
-                SCHEMA_ENUM_VALUE_NOT_ALLOWED,
-                SCHEMA_SUB_SCHEMA_ERRORS
+                SCHEMA_ENUM_VALUE_NOT_ALLOWED
             ),
             listOf(
                 Location(Coordinates(0, 7), Coordinates(0, 8), 7, 8),
-                Location(Coordinates(1, 7), Coordinates(1, 11), 17, 21),
-                Location(Coordinates(0, 0), Coordinates(0, 5), 0, 5)
+                Location(Coordinates(1, 7), Coordinates(1, 11), 17, 21)
             )
         )
 
         assertEquals("Value must be one of: \"A\", \"B\"", errors[0].message.toString())
         assertEquals("Value must be one of: \"read\", \"write\"", errors[1].message.toString())
+        assertListings(errors[0], SCHEMA_SUB_SCHEMA_ERRORS)
+        assertListings(errors[1])
     }
 
     /**
@@ -320,17 +321,16 @@ class OneOfEliminationTest : JsonSchemaTest {
                       - kind
             """.trimIndent(),
             listOf(
-                SCHEMA_ENUM_VALUE_NOT_ALLOWED,
-                SCHEMA_SUB_SCHEMA_ERRORS
+                SCHEMA_ENUM_VALUE_NOT_ALLOWED
             ),
             listOf(
                 // at the `version` value `2`
-                Location(Coordinates(0, 9), Coordinates(0, 10), 9, 10),
-                Location(Coordinates(0, 0), Coordinates(0, 5), 0, 5)
+                Location(Coordinates(0, 9), Coordinates(0, 10), 9, 10)
             )
         )
 
         assertEquals("Value must be one of: 1", errors[0].message.toString())
+        assertListings(errors[0], SCHEMA_SUB_SCHEMA_ERRORS)
     }
 
     /**
@@ -429,8 +429,7 @@ class OneOfEliminationTest : JsonSchemaTest {
                       - need_b
             """.trimIndent(),
             listOf(
-                SCHEMA_ONE_OF_VALIDATION_FAILED,
-                SCHEMA_SUB_SCHEMA_ERRORS
+                SCHEMA_ONE_OF_VALIDATION_FAILED
             )
         )
 
@@ -442,7 +441,7 @@ class OneOfEliminationTest : JsonSchemaTest {
                 "- BranchB:\n" +
                 "    - Value must be exactly equal to \"M\" (2:8)\n" +
                 "    - Missing required properties: need_b (1:1)",
-            errors[1].message.toString()
+            errors[0].related.single().summary.toString()
         )
     }
 
@@ -452,7 +451,7 @@ class OneOfEliminationTest : JsonSchemaTest {
      */
     @Test
     fun testOneOfWithNoBranchesBlamesNoValue() {
-        assertKsonSchemaErrors(
+        val errors = assertKsonSchemaErrors(
             """
                 kind: "A"
             """.trimIndent(),
@@ -460,10 +459,10 @@ class OneOfEliminationTest : JsonSchemaTest {
                 oneOf: []
             """.trimIndent(),
             listOf(
-                SCHEMA_ONE_OF_VALIDATION_FAILED,
-                SCHEMA_SUB_SCHEMA_ERRORS
+                SCHEMA_ONE_OF_VALIDATION_FAILED
             )
         )
+        assertListings(errors[0])
     }
 
     @Test
@@ -498,12 +497,12 @@ class OneOfEliminationTest : JsonSchemaTest {
                       - baz
             """.trimIndent(),
             listOf(
-                SCHEMA_REQUIRED_PROPERTY_MISSING,
-                SCHEMA_OTHER_SUB_SCHEMA_ERRORS
+                SCHEMA_REQUIRED_PROPERTY_MISSING
             )
         )
 
         assertEquals("Missing required properties: baz", errors[0].message.toString())
+        assertListings(errors[0], SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
     }
 
     /**
@@ -559,12 +558,12 @@ class OneOfEliminationTest : JsonSchemaTest {
                       - need_c
             """.trimIndent(),
             listOf(
-                SCHEMA_REQUIRED_PROPERTY_MISSING,
-                SCHEMA_OTHER_SUB_SCHEMA_ERRORS
+                SCHEMA_REQUIRED_PROPERTY_MISSING
             )
         )
 
         assertEquals("Missing required properties: need_b", errors[0].message.toString())
+        assertListings(errors[0], SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
     }
 
     /**
@@ -620,24 +619,23 @@ class OneOfEliminationTest : JsonSchemaTest {
                       - need_c
             """.trimIndent(),
             listOf(
-                SCHEMA_ONE_OF_VALIDATION_FAILED,
-                SCHEMA_SUB_SCHEMA_ERRORS,
-                SCHEMA_OTHER_SUB_SCHEMA_ERRORS
+                SCHEMA_ONE_OF_VALIDATION_FAILED
             )
         )
 
+        assertListings(errors[0], SCHEMA_SUB_SCHEMA_ERRORS, SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
         assertEquals(
             "Value matches none of these sub-schemas:\n" +
                 "- BranchB:\n    - Missing required properties: sel_b, need_b (1:1)\n" +
                 "- BranchC:\n    - Missing required properties: sel_c, need_c (1:1)",
-            errors[1].message.toString()
+            errors[0].related[0].summary.toString()
         )
         assertEquals(
             "Other sub-schemas tried:\n" +
                 "- BranchA:\n" +
                 "    - Value must be exactly equal to \"A\" (1:8)\n" +
                 "    - Missing required properties: need_a (1:1)",
-            errors[2].message.toString()
+            errors[0].related[1].summary.toString()
         )
     }
 
@@ -674,12 +672,12 @@ class OneOfEliminationTest : JsonSchemaTest {
                       - bar
             """.trimIndent(),
             listOf(
-                SCHEMA_REQUIRED_PROPERTY_MISSING,
-                SCHEMA_OTHER_SUB_SCHEMA_ERRORS
+                SCHEMA_REQUIRED_PROPERTY_MISSING
             )
         )
 
         assertEquals("Missing required properties: bar", errors[0].message.toString())
+        assertListings(errors[0], SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
     }
 
     /**
@@ -716,13 +714,13 @@ class OneOfEliminationTest : JsonSchemaTest {
             """.trimIndent(),
             listOf(
                 SCHEMA_ENUM_VALUE_NOT_ALLOWED,
-                SCHEMA_REQUIRED_PROPERTY_MISSING,
-                SCHEMA_OTHER_SUB_SCHEMA_ERRORS
+                SCHEMA_REQUIRED_PROPERTY_MISSING
             )
         )
 
         assertEquals("Value must be one of: ", errors[0].message.toString())
         assertEquals("Missing required properties: foo", errors[1].message.toString())
+        assertListings(errors[0], SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
     }
 
     @Test

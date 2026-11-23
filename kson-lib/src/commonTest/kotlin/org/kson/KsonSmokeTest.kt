@@ -380,6 +380,58 @@ class KsonSmokeTest {
         assertTrue(messages[0].contains("age"), messages[0])
     }
 
+    /** The errors of a document whose `kind` neither branch of a `oneOf` allows */
+    private fun analyzeAFailedUnion(): List<Message> {
+        val schemaResult = Kson.parseSchema(
+            """{"oneOf": [{"title": "A", "properties": {"kind": {"const": "a"}}}, {"title": "B", "properties": {"kind": {"const": "b"}}}]}"""
+        )
+        assertIs<SchemaResult.Success>(schemaResult)
+        return Kson.analyze("kind: c", schemaValidator = schemaResult.schemaValidator).errors
+    }
+
+    /**
+     * A failed `oneOf` lists its branches beneath the error they explain rather than in a message of their own, so
+     * a reader of [Message.message] still sees what each branch found.
+     */
+    @Test
+    fun testAnalyzeWithSchemaListsAFailedUnionsBranchesInTheMessageTheyExplain() {
+        val error = analyzeAFailedUnion().single()
+
+        assertEquals("Value must be one of: \"a\", \"b\"", error.headline)
+        assertEquals(
+            "Value must be one of: \"a\", \"b\"\n" +
+                "Value matches none of these sub-schemas: (1:1)\n" +
+                "- A:\n" +
+                "    - Value must be exactly equal to \"a\" (1:7)\n" +
+                "- B:\n" +
+                "    - Value must be exactly equal to \"b\" (1:7)",
+            error.message
+        )
+    }
+
+    /** A rendered message gives where it starts right after what it says, before the listings that explain it */
+    @Test
+    fun testMessage_render_placesTheLocationBeforeTheListings() {
+        assertEquals(
+            "[ERROR] Value must be one of: \"a\", \"b\" at 1:7\n" +
+                "Value matches none of these sub-schemas: (1:1)\n" +
+                "- A:\n" +
+                "    - Value must be exactly equal to \"a\" (1:7)\n" +
+                "- B:\n" +
+                "    - Value must be exactly equal to \"b\" (1:7)",
+            analyzeAFailedUnion().single().render()
+        )
+    }
+
+    @Test
+    fun testMessageWithNothingRelatedIsItsOwnHeadline() {
+        val result = Kson.toJson("""{"invalid": }""")
+        assertIs<Result.Failure>(result)
+        val error = result.errors.first()
+
+        assertEquals(error.message, error.headline)
+    }
+
     /**
      * Schema validation needs a parsed value, so malformed KSON reports only parse errors.
      */

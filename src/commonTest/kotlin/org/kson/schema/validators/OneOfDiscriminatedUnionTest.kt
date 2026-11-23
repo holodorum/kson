@@ -204,17 +204,16 @@ class OneOfDiscriminatedUnionTest : JsonSchemaTest {
                       - kind
             """.trimIndent(),
             listOf(
-                SCHEMA_REQUIRED_PROPERTY_MISSING,
-                SCHEMA_OTHER_SUB_SCHEMA_ERRORS
+                SCHEMA_REQUIRED_PROPERTY_MISSING
             ),
             listOf(
                 // inside `params`, the value the user must actually fix
-                Location(Coordinates(1, 8), Coordinates(1, 10), 18, 20),
-                Location(Coordinates(0, 0), Coordinates(0, 5), 0, 5)
+                Location(Coordinates(1, 8), Coordinates(1, 10), 18, 20)
             )
         )
 
         assertContains(errors[0].message.toString(), "alpha")
+        assertListings(errors[0], SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
     }
 
     /**
@@ -260,16 +259,15 @@ class OneOfDiscriminatedUnionTest : JsonSchemaTest {
                       - kind
             """.trimIndent(),
             listOf(
-                SCHEMA_REQUIRED_PROPERTY_MISSING,
-                SCHEMA_OTHER_SUB_SCHEMA_ERRORS
+                SCHEMA_REQUIRED_PROPERTY_MISSING
             ),
             listOf(
-                Location(Coordinates(1, 8), Coordinates(1, 10), 18, 20),
-                Location(Coordinates(0, 0), Coordinates(0, 5), 0, 5)
+                Location(Coordinates(1, 8), Coordinates(1, 10), 18, 20)
             )
         )
 
         assertContains(errors[0].message.toString(), "alpha")
+        assertListings(errors[0], SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
     }
 
     /**
@@ -325,17 +323,16 @@ class OneOfDiscriminatedUnionTest : JsonSchemaTest {
                           - params
             """.trimIndent(),
             listOf(
-                SCHEMA_REQUIRED_PROPERTY_MISSING,
-                SCHEMA_OTHER_SUB_SCHEMA_ERRORS
+                SCHEMA_REQUIRED_PROPERTY_MISSING
             ),
             listOf(
                 // inside `params`
-                Location(Coordinates(2, 8), Coordinates(2, 10), 36, 38),
-                Location(Coordinates(0, 0), Coordinates(0, 5), 0, 5)
+                Location(Coordinates(2, 8), Coordinates(2, 10), 36, 38)
             )
         )
 
         assertContains(errors[0].message.toString(), "alpha")
+        assertListings(errors[0], SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
     }
 
     /**
@@ -352,12 +349,12 @@ class OneOfDiscriminatedUnionTest : JsonSchemaTest {
             """.trimIndent(),
             duplicateConstUnionWithWildcard,
             listOf(
-                SCHEMA_REQUIRED_PROPERTY_MISSING,
-                SCHEMA_OTHER_SUB_SCHEMA_ERRORS
+                SCHEMA_REQUIRED_PROPERTY_MISSING
             )
         )
 
         assertContains(errors[0].message.toString(), "p1")
+        assertListings(errors[0], SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
     }
 
     /**
@@ -374,12 +371,12 @@ class OneOfDiscriminatedUnionTest : JsonSchemaTest {
             """.trimIndent(),
             duplicateConstUnionWithWildcard,
             listOf(
-                SCHEMA_REQUIRED_PROPERTY_MISSING,
-                SCHEMA_OTHER_SUB_SCHEMA_ERRORS
+                SCHEMA_REQUIRED_PROPERTY_MISSING
             )
         )
 
         assertContains(errors[0].message.toString(), "p4")
+        assertListings(errors[0], SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
     }
 
     /**
@@ -398,12 +395,12 @@ class OneOfDiscriminatedUnionTest : JsonSchemaTest {
             duplicateConstUnionWithWildcard,
             listOf(
                 SCHEMA_NOT_VALIDATION_FAILED,
-                SCHEMA_REQUIRED_PROPERTY_MISSING,
-                SCHEMA_OTHER_SUB_SCHEMA_ERRORS
+                SCHEMA_REQUIRED_PROPERTY_MISSING
             )
         )
 
         assertEquals("Missing required properties: p4", errors[1].message.toString())
+        assertListings(errors[0], SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
     }
 
     /**
@@ -474,17 +471,16 @@ class OneOfDiscriminatedUnionTest : JsonSchemaTest {
                       - needs_unpinned
             """.trimIndent(),
             listOf(
-                SCHEMA_ONE_OF_VALIDATION_FAILED,
-                SCHEMA_SUB_SCHEMA_ERRORS,
-                SCHEMA_OTHER_SUB_SCHEMA_ERRORS
+                SCHEMA_ONE_OF_VALIDATION_FAILED
             )
         )
 
+        assertListings(errors[0], SCHEMA_SUB_SCHEMA_ERRORS, SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
         assertEquals(
             "Value matches none of these sub-schemas:\n" +
                 "- BranchA:\n    - Missing required properties: needs_a (1:1)\n" +
                 "- BranchW:\n    - Missing required properties: needs_w (1:1)",
-            errors[1].message.toString()
+            errors[0].related[0].summary.toString()
         )
     }
 
@@ -545,13 +541,12 @@ class OneOfDiscriminatedUnionTest : JsonSchemaTest {
                       - params
             """.trimIndent(),
             listOf(
-                SCHEMA_ONE_OF_VALIDATION_FAILED,
-                SCHEMA_SUB_SCHEMA_ERRORS,
-                SCHEMA_OTHER_SUB_SCHEMA_ERRORS
+                SCHEMA_ONE_OF_VALIDATION_FAILED
             )
         )
 
-        val report = errors[1].message.toString()
+        assertListings(errors[0], SCHEMA_SUB_SCHEMA_ERRORS, SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
+        val report = errors[0].related[0].summary.toString()
         assertContains(report, "p1")
         assertContains(report, "p2")
         assertFalse(report.contains("p3"))
@@ -560,7 +555,7 @@ class OneOfDiscriminatedUnionTest : JsonSchemaTest {
                 "- JSON Object Schema:\n" +
                 "    - Value must be exactly equal to \"B\" (1:8)\n" +
                 "    - Missing required properties: p3 (2:9)",
-            errors[2].message.toString()
+            errors[0].related[1].summary.toString()
         )
     }
 
@@ -606,16 +601,15 @@ class OneOfDiscriminatedUnionTest : JsonSchemaTest {
                       - kind
             """.trimIndent(),
             listOf(
-                SCHEMA_REQUIRED_PROPERTY_MISSING,
-                SCHEMA_OTHER_SUB_SCHEMA_ERRORS
+                SCHEMA_REQUIRED_PROPERTY_MISSING
             ),
             listOf(
-                Location(Coordinates(1, 8), Coordinates(1, 10), 18, 20),
-                Location(Coordinates(0, 0), Coordinates(0, 5), 0, 5)
+                Location(Coordinates(1, 8), Coordinates(1, 10), 18, 20)
             )
         )
 
         assertContains(errors[0].message.toString(), "alpha")
+        assertListings(errors[0], SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
     }
 
     /**
@@ -661,16 +655,15 @@ class OneOfDiscriminatedUnionTest : JsonSchemaTest {
                       - kind
             """.trimIndent(),
             listOf(
-                SCHEMA_REQUIRED_PROPERTY_MISSING,
-                SCHEMA_OTHER_SUB_SCHEMA_ERRORS
+                SCHEMA_REQUIRED_PROPERTY_MISSING
             ),
             listOf(
-                Location(Coordinates(1, 8), Coordinates(1, 10), 18, 20),
-                Location(Coordinates(0, 0), Coordinates(0, 5), 0, 5)
+                Location(Coordinates(1, 8), Coordinates(1, 10), 18, 20)
             )
         )
 
         assertContains(errors[0].message.toString(), "alpha")
+        assertListings(errors[0], SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
     }
 
     /**
@@ -717,8 +710,7 @@ class OneOfDiscriminatedUnionTest : JsonSchemaTest {
                       - kind
             """.trimIndent(),
             listOf(
-                SCHEMA_REQUIRED_PROPERTY_MISSING,
-                SCHEMA_OTHER_SUB_SCHEMA_ERRORS
+                SCHEMA_REQUIRED_PROPERTY_MISSING
             )
         )
 
@@ -729,7 +721,7 @@ class OneOfDiscriminatedUnionTest : JsonSchemaTest {
                 "- JSON Object Schema:\n" +
                 "    - Value must be one of: \"B\", \"C\" (1:8)\n" +
                 "    - Missing required properties: beta (2:9)",
-            errors[1].message.toString()
+            errors[0].related.single().summary.toString()
         )
     }
 
@@ -774,16 +766,15 @@ class OneOfDiscriminatedUnionTest : JsonSchemaTest {
                       - kind
             """.trimIndent(),
             listOf(
-                SCHEMA_ENUM_VALUE_NOT_ALLOWED,
-                SCHEMA_SUB_SCHEMA_ERRORS
+                SCHEMA_ENUM_VALUE_NOT_ALLOWED
             ),
             listOf(
-                Location(Coordinates(0, 7), Coordinates(0, 8), 7, 8),
-                Location(Coordinates(0, 0), Coordinates(0, 5), 0, 5)
+                Location(Coordinates(0, 7), Coordinates(0, 8), 7, 8)
             )
         )
 
         assertEquals("Value must be one of: \"A\"", errors[0].message.toString())
+        assertListings(errors[0], SCHEMA_SUB_SCHEMA_ERRORS)
     }
 
     /**
@@ -798,16 +789,15 @@ class OneOfDiscriminatedUnionTest : JsonSchemaTest {
             """.trimIndent(),
             refDiscriminatedUnion,
             listOf(
-                SCHEMA_REQUIRED_PROPERTY_MISSING,
-                SCHEMA_OTHER_SUB_SCHEMA_ERRORS
+                SCHEMA_REQUIRED_PROPERTY_MISSING
             ),
             listOf(
-                Location(Coordinates(1, 8), Coordinates(1, 10), 18, 20),
-                Location(Coordinates(0, 0), Coordinates(0, 5), 0, 5)
+                Location(Coordinates(1, 8), Coordinates(1, 10), 18, 20)
             )
         )
 
         assertContains(errors[0].message.toString(), "alpha")
+        assertListings(errors[0], SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
     }
 
     @Test
@@ -819,16 +809,15 @@ class OneOfDiscriminatedUnionTest : JsonSchemaTest {
             """.trimIndent(),
             refDiscriminatedUnion,
             listOf(
-                SCHEMA_ENUM_VALUE_NOT_ALLOWED,
-                SCHEMA_SUB_SCHEMA_ERRORS
+                SCHEMA_ENUM_VALUE_NOT_ALLOWED
             ),
             listOf(
-                Location(Coordinates(0, 7), Coordinates(0, 8), 7, 8),
-                Location(Coordinates(0, 0), Coordinates(0, 5), 0, 5)
+                Location(Coordinates(0, 7), Coordinates(0, 8), 7, 8)
             )
         )
 
         assertContains(errors[0].message.toString(), "Value must be one of: \"A\", \"B\"")
+        assertListings(errors[0], SCHEMA_SUB_SCHEMA_ERRORS)
     }
 
     /**
@@ -875,16 +864,15 @@ class OneOfDiscriminatedUnionTest : JsonSchemaTest {
                       - kind
             """.trimIndent(),
             listOf(
-                SCHEMA_REQUIRED_PROPERTY_MISSING,
-                SCHEMA_OTHER_SUB_SCHEMA_ERRORS
+                SCHEMA_REQUIRED_PROPERTY_MISSING
             ),
             listOf(
-                Location(Coordinates(1, 8), Coordinates(1, 10), 18, 20),
-                Location(Coordinates(0, 0), Coordinates(0, 5), 0, 5)
+                Location(Coordinates(1, 8), Coordinates(1, 10), 18, 20)
             )
         )
 
         assertContains(errors[0].message.toString(), "beta")
+        assertListings(errors[0], SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
     }
 
     @Test
@@ -922,10 +910,11 @@ class OneOfDiscriminatedUnionTest : JsonSchemaTest {
                     required:
                       - needs_other
             """.trimIndent(),
-            listOf(SCHEMA_REQUIRED_PROPERTY_MISSING, SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
+            listOf(SCHEMA_REQUIRED_PROPERTY_MISSING)
         )
 
         assertEquals("Missing required properties: needs_fast", errors[0].message.toString())
+        assertListings(errors[0], SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
     }
 
     @Test
@@ -933,10 +922,11 @@ class OneOfDiscriminatedUnionTest : JsonSchemaTest {
         val errors = assertKsonSchemaErrors(
             """mode: "slow"""",
             loneRequiredPinUnion,
-            listOf(SCHEMA_REQUIRED_PROPERTY_MISSING, SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
+            listOf(SCHEMA_REQUIRED_PROPERTY_MISSING)
         )
 
         assertEquals("Missing required properties: needs_other", errors[0].message.toString())
+        assertListings(errors[0], SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
     }
 
     @Test
@@ -944,10 +934,11 @@ class OneOfDiscriminatedUnionTest : JsonSchemaTest {
         val errors = assertKsonSchemaErrors(
             """mode: "fast"""",
             loneRequiredPinUnion,
-            listOf(SCHEMA_REQUIRED_PROPERTY_MISSING, SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
+            listOf(SCHEMA_REQUIRED_PROPERTY_MISSING)
         )
 
         assertEquals("Missing required properties: needs_pinned", errors[0].message.toString())
+        assertListings(errors[0], SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
     }
 
     @Test
@@ -955,7 +946,7 @@ class OneOfDiscriminatedUnionTest : JsonSchemaTest {
         val errors = assertKsonSchemaErrors(
             """mode: "slow"""",
             loneOptionalPinUnion,
-            listOf(SCHEMA_ONE_OF_VALIDATION_FAILED, SCHEMA_SUB_SCHEMA_ERRORS)
+            listOf(SCHEMA_ONE_OF_VALIDATION_FAILED)
         )
 
         assertEquals(
@@ -965,7 +956,7 @@ class OneOfDiscriminatedUnionTest : JsonSchemaTest {
                 "    - Missing required properties: needs_pinned (1:1)\n" +
                 "- Other:\n" +
                 "    - Missing required properties: needs_other (1:1)",
-            errors[1].message.toString()
+            errors[0].related.single().summary.toString()
         )
     }
 
@@ -974,7 +965,7 @@ class OneOfDiscriminatedUnionTest : JsonSchemaTest {
         val errors = assertKsonSchemaErrors(
             """mode: "fast"""",
             loneOptionalPinUnion,
-            listOf(SCHEMA_ONE_OF_VALIDATION_FAILED, SCHEMA_SUB_SCHEMA_ERRORS)
+            listOf(SCHEMA_ONE_OF_VALIDATION_FAILED)
         )
 
         assertEquals(
@@ -983,7 +974,7 @@ class OneOfDiscriminatedUnionTest : JsonSchemaTest {
                 "    - Missing required properties: needs_pinned (1:1)\n" +
                 "- Other:\n" +
                 "    - Missing required properties: needs_other (1:1)",
-            errors[1].message.toString()
+            errors[0].related.single().summary.toString()
         )
     }
 
@@ -1013,7 +1004,7 @@ class OneOfDiscriminatedUnionTest : JsonSchemaTest {
                       - mode
                       - needs_other
             """.trimIndent(),
-            listOf(SCHEMA_ONE_OF_VALIDATION_FAILED, SCHEMA_SUB_SCHEMA_ERRORS)
+            listOf(SCHEMA_ONE_OF_VALIDATION_FAILED)
         )
 
         assertEquals(
@@ -1023,7 +1014,7 @@ class OneOfDiscriminatedUnionTest : JsonSchemaTest {
                 "    - Missing required properties: needs_pinned (1:1)\n" +
                 "- Other:\n" +
                 "    - Missing required properties: needs_other (1:1)",
-            errors[1].message.toString()
+            errors[0].related.single().summary.toString()
         )
     }
 
@@ -1063,11 +1054,12 @@ class OneOfDiscriminatedUnionTest : JsonSchemaTest {
             params: {}
         """.trimIndent()
 
-        assertKsonSchemaErrors(
+        val fullErrors = assertKsonSchemaErrors(
             document,
             closedUnion,
-            listOf(SCHEMA_ENUM_VALUE_NOT_ALLOWED, SCHEMA_SUB_SCHEMA_ERRORS)
+            listOf(SCHEMA_ENUM_VALUE_NOT_ALLOWED)
         )
+        assertListings(fullErrors[0], SCHEMA_SUB_SCHEMA_ERRORS)
 
         assertKsonSchemaErrors(
             document,
@@ -1096,7 +1088,7 @@ class OneOfDiscriminatedUnionTest : JsonSchemaTest {
         val fullErrors = assertKsonSchemaErrors(
             document,
             union,
-            listOf(SCHEMA_ONE_OF_VALIDATION_FAILED, SCHEMA_SUB_SCHEMA_ERRORS)
+            listOf(SCHEMA_ONE_OF_VALIDATION_FAILED)
         )
         assertEquals(
             "Value matches none of these sub-schemas:\n" +
@@ -1104,7 +1096,7 @@ class OneOfDiscriminatedUnionTest : JsonSchemaTest {
                 "    - Value must be exactly equal to \"fast\" (1:8)\n" +
                 "- Other:\n" +
                 "    - Property 'mode': Expected one of: number, but got: string (1:8)",
-            fullErrors[1].message.toString()
+            fullErrors[0].related.single().summary.toString()
         )
 
         val partialErrors = assertKsonSchemaErrors(
@@ -1145,7 +1137,7 @@ class OneOfDiscriminatedUnionTest : JsonSchemaTest {
         val fullErrors = assertKsonSchemaErrors(
             document,
             union,
-            listOf(SCHEMA_ONE_OF_VALIDATION_FAILED, SCHEMA_SUB_SCHEMA_ERRORS)
+            listOf(SCHEMA_ONE_OF_VALIDATION_FAILED)
         )
         assertEquals(
             "Value matches none of these sub-schemas:\n" +
@@ -1153,7 +1145,7 @@ class OneOfDiscriminatedUnionTest : JsonSchemaTest {
                 "    - Property 'size': Expected one of: number, but got: string (2:8)\n" +
                 "- Other:\n" +
                 "    - Property 'size': Expected one of: boolean, but got: string (2:8)",
-            fullErrors[1].message.toString()
+            fullErrors[0].related.single().summary.toString()
         )
 
         val partialErrors = assertKsonSchemaErrors(

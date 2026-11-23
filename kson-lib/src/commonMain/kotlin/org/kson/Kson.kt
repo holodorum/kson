@@ -132,10 +132,11 @@ object Kson {
             }
 
             Message(
-                message = it.message.toString(),
+                message = it.fullText(),
                 severity = severity,
                 start = Position(it.location.start),
-                end = Position(it.location.end)
+                end = Position(it.location.end),
+                headline = it.message.toString()
             )
         }
     }
@@ -404,13 +405,21 @@ enum class TokenType {
 /**
  * Represents a message logged during Kson processing
  */
-class Message internal constructor(val message: String, val severity: MessageSeverity, val start: Position, val end: Position) {
+class Message internal constructor(
+    /** The text of this message: its [headline], then the text of the listings that explain it, if any */
+    val message: String,
+    val severity: MessageSeverity,
+    val start: Position,
+    val end: Position,
+    /** What this message says, without the listings that explain it */
+    val headline: String
+) {
     /**
-     * Render this message as human-readable text. Note that start/end [Position]
-     * are 0-based, while the line and column rendered here are 1-based.
+     * Render this message as human-readable text: its [headline] and where it starts, then the listings that explain
+     * it. Note that start/end [Position] are 0-based, while the line and column rendered here are 1-based.
      */
     fun render(): String =
-        "[$severity] $message at ${start.render1Based()}"
+        "[$severity] $headline at ${start.render1Based()}${message.removePrefix(headline)}"
 
     /**
      * Note: delegates to [render] to avoid seeing only an object identity string.

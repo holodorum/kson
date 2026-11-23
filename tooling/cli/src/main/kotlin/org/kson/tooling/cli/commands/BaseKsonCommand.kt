@@ -25,7 +25,8 @@ abstract class BaseKsonCommand(
         .file(mustExist = true, canBeDir = false, mustBeReadable = true)
 
     protected val errorFormat = { error: Message ->
-        "[${error.severity}] ${error.message} at ${error.start.line}:${error.start.column}\n"
+        "[${error.severity}] ${error.headline} at ${error.start.line}:${error.start.column}" +
+            "${error.message.removePrefix(error.headline)}\n"
     }
 
     protected fun getFilePath(): String? = inputFile?.path
