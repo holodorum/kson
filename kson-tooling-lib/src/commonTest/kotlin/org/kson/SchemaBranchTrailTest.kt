@@ -1,8 +1,11 @@
 package org.kson
 
+import org.kson.schema.Conditional
 import org.kson.schema.IndexedSchemaDocuments
 import org.kson.schema.SchemaChoice
 import org.kson.schema.SchemaDocument
+import org.kson.schema.Step
+import org.kson.schema.Union
 import org.kson.tooling.KsonTooling
 import org.kson.tooling.navigation.Branch
 import org.kson.tooling.navigation.BranchStep
@@ -17,6 +20,8 @@ import org.kson.value.navigation.json_pointer.JsonPointer
 import org.kson.walker.TreePointer
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNotSame
 import kotlin.test.fail
 
 class SchemaBranchTrailTest {
@@ -57,6 +62,21 @@ class SchemaBranchTrailTest {
                 "${describe(step.branch)} of ${step.choice.openBranches.map { describe(it) }}"
             }
         }
+    }
+
+    /** Per schema navigated to [path], each step's branch taken and what the record says of its choice. */
+    private fun records(schema: String, path: List<String>, document: String?, narrow: Boolean = true): List<String> {
+        val schemaValue = KsonCore.parseToAst(schema).ksonValue ?: fail("Schema should parse")
+        return navigate(schemaValue, path, document, narrow = narrow).map { navigated ->
+            navigated.branchTrail.joinToString(", then ") { step -> "${describe(step.branch)}: ${describe(step.choice.step)}" }
+        }
+    }
+
+    private fun describe(step: Step?): String = when (step) {
+        is Union -> "open ${step.open}"
+        is Conditional -> "condition ${step.condition.condition}"
+        null -> "no step"
+        else -> fail("$step decides no choice")
     }
 
     private fun describe(step: BranchStep, schemaValue: KsonValue): String {
@@ -328,6 +348,71 @@ class SchemaBranchTrailTest {
             ),
             trails(schema, listOf("settings", "p"), "settings: {kind: a}", narrow = false)
         )
+    }
+
+    private val settingsSchema = """
+        {
+            "properties": {
+                "settings": {
+                    "oneOf": [
+                        { "properties": { "kind": { "const": "a" } } },
+                        { "properties": { "kind": { "const": "b" } } }
+                    ],
+                    "if": { "properties": { "kind": { "const": "a" } }, "required": ["kind"] },
+                    "then": { "properties": { "p": { "type": "string" } } },
+                    "else": { "properties": { "p": { "type": "object" } } }
+                }
+            }
+        }
+    """
+
+    @Test
+    fun eachChoiceIsLinkedToTheStepOfTheRecordWhereTheDocumentHasAValue() {
+        assertEquals(
+            listOf("", "1: open [1]", "else: condition NO_MATCH"),
+            records(settingsSchema, listOf("settings"), "settings: {kind: b}")
+        )
+        assertEquals(
+            listOf("", "0: no step", "1: no step", "then: no step", "else: no step"),
+            records(settingsSchema, listOf("settings"), "{}"),
+            "the document has no value where the choices are met"
+        )
+    }
+
+    @Test
+    fun unnarrowedNavigationKeepsEveryBranchAndStillLinksTheRecord() {
+        assertEquals(
+            listOf("", "0: open [1]", "1: open [1]", "then: condition NO_MATCH", "else: condition NO_MATCH"),
+            records(settingsSchema, listOf("settings"), "settings: {kind: b}", narrow = false)
+        )
+    }
+
+    @Test
+    fun anIfThatDoesNotCompileHasNoStep() {
+        val schema = """
+            {
+                "if": { "${'$'}ref": "#/missing" },
+                "then": { "properties": { "p": { "type": "string" } } }
+            }
+        """
+        assertEquals(listOf("then: no step"), records(schema, listOf("p"), "p: x"))
+    }
+
+    @Test
+    fun equalChoicesStayOneChoiceThoughEachHasItsOwnStep() {
+        val schema = """
+            {
+                "allOf": [
+                    { "if": { "required": ["kind"] }, "then": { "properties": { "p": { "type": "string" } } } },
+                    { "if": { "required": ["kind"] }, "then": { "properties": { "p": { "minLength": 1 } } } }
+                ]
+            }
+        """
+        val schemaValue = KsonCore.parseToAst(schema).ksonValue ?: fail("Schema should parse")
+        val (first, second) = navigate(schemaValue, listOf("p"), "kind: a").map { it.branchTrail.single().choice }
+
+        assertEquals(first, second)
+        assertNotSame(assertNotNull(first.step), assertNotNull(second.step))
     }
 
     @Test

@@ -8,6 +8,7 @@ import org.kson.schema.Decision
 import org.kson.schema.Evaluation
 import org.kson.schema.IndexedSchemaDocuments
 import org.kson.schema.SchemaChoice
+import org.kson.schema.Step
 import org.kson.schema.Subschema
 import org.kson.schema.SchemaNode
 import org.kson.schema.Union
@@ -50,7 +51,22 @@ internal data class Choice(
     val schemaChoice: SchemaChoice,
     val depth: Int,
     val openBranches: List<Branch>
-)
+) {
+    private var record: Lazy<Step?> = lazyOf(null)
+
+    /**
+     * The step of the record that decides this choice, where the document has a value at [depth]: the [Union] of a
+     * `oneOf` or `anyOf`, or the [Conditional][org.kson.schema.Conditional] of an `if` that compiles.  It is read when
+     * first asked for.  It is left out of equality, so that equal choices stay one choice though each has its own
+     * record, and `copy` leaves it out too.
+     */
+    val step: Step? get() = record.value
+
+    constructor(schemaChoice: SchemaChoice, depth: Int, openBranches: List<Branch>, record: Lazy<Step?>) :
+        this(schemaChoice, depth, openBranches) {
+        this.record = record
+    }
+}
 
 internal sealed interface Branch {
     data class Index(val index: Int) : Branch
@@ -86,7 +102,8 @@ internal val KsonValue.isFalseSchema: Boolean
  * are read, as hover and completions expect.
  *
  * With [narrow], branches the document rules out are dropped: a `oneOf` or `anyOf` branch it can no longer mean, and
- * the `then` or `else` its `if` rules out.  Without it, every branch is kept, as for an empty document.
+ * the `then` or `else` its `if` rules out.  Without it, every branch is kept, as for an empty document, and the record
+ * that would rule some out is made only if a [Choice.step] is read.
  */
 internal class SchemaNavigator(
     private val indexedDocuments: IndexedSchemaDocuments,
@@ -190,11 +207,10 @@ internal class SchemaNavigator(
     }
 
     /**
-     * The value of [node] to narrow by, converted when first read: null when not narrowing, and without a node or for
-     * one that doesn't convert
+     * The value of [node], which the records of its level are made against, converted when first read: null without
+     * a node, and for one that doesn't convert
      */
-    private fun documentValueOf(node: AstNode?): Lazy<KsonValue?> =
-        lazy { node?.takeIf { narrow }?.toKsonValueOrNull() }
+    private fun documentValueOf(node: AstNode?): Lazy<KsonValue?> = lazy { node?.toKsonValueOrNull() }
 
     /**
      * The record of [schema] against [docValue], the document value at its level, made when first read: only where
@@ -316,20 +332,21 @@ internal class SchemaNavigator(
     /**
      * Returns the branches in [alternatives], the subschemas of one `oneOf` or `anyOf`, that the document leaves open,
      * each with the step that takes it.  [evaluation], the record of the schema holding them, says which are open (see
-     * [Union.open]) and holds the evaluation of each.  Without a record every branch is open.
+     * [Union.open]) and holds the evaluation of each.  Without a record, or without narrowing, every branch is open.
      */
     private fun openBranches(
         alternatives: List<Subschema>,
         evaluation: Lazy<Evaluation?>,
         depth: Int
     ): List<KeptBranch> {
-        val union = evaluation.value?.union(alternatives.first().keyword)
+        val union = lazy { evaluation.value?.union(alternatives.first().keyword) }
+        val open = if (narrow) union.value?.open else null
         val openBranches = alternatives
             .associateWith { Branch.Index((it.applies as Applies.Alternative).index) }
-            .filterValues { union == null || it.index in union.open }
-        val choice = Choice(checkNotNull(alternatives.first().choice), depth, openBranches.values.toList())
+            .filterValues { open == null || it.index in open }
+        val choice = Choice(checkNotNull(alternatives.first().choice), depth, openBranches.values.toList(), union)
         return openBranches.map { (subschema, branch) ->
-            val branchEvaluation = lazy { union?.branchAt(branch.index)?.resolved }
+            val branchEvaluation = lazy { union.value?.branchAt(branch.index)?.resolved }
             KeptBranch(subschema.resolved, BranchStep(choice, branch, subschema.resolved), branchEvaluation)
         }
     }
@@ -356,8 +373,8 @@ internal class SchemaNavigator(
      * The `then`/`else` branches an `if` conditional contributes, as [evaluation], the record of the schema holding
      * the `if`, decides its condition (see [Evaluation.condition]): a condition that holds yields `then`, one that
      * fails yields `else`, and one the document doesn't decide yet yields both, as do an `if` without a record and one
-     * that doesn't compile.  Empty when there is no `if`.  Ordering (`then` before `else`) matches the flattened result
-     * order.  Each takes its evaluation from the same record.
+     * that doesn't compile, and every `if` without narrowing.  Empty when there is no `if`.  Ordering (`then` before
+     * `else`) matches the flattened result order.  Each takes its evaluation from the same record.
      *
      * Each step lists the outcomes left open, even one whose keyword the schema leaves out: the document
      * may still take it, and it constrains nothing.
@@ -368,19 +385,20 @@ internal class SchemaNavigator(
         depth: Int
     ): List<KeptBranch> {
         val condition = subschemas.firstOrNull { it.applies == Applies.Condition } ?: return emptyList()
-        val conditional = evaluation.value?.conditional
-        val openBranches = when (conditional?.condition?.condition ?: Decision.UNDECIDED) {
+        val conditional = lazy { evaluation.value?.conditional }
+        val decision = if (narrow) conditional.value?.condition?.condition else null
+        val openBranches = when (decision ?: Decision.UNDECIDED) {
             Decision.MATCH -> listOf(Branch.Then)
             Decision.NO_MATCH -> listOf(Branch.Else)
             Decision.UNDECIDED -> listOf(Branch.Then, Branch.Else)
         }
-        val choice = Choice(checkNotNull(condition.choice), depth, openBranches)
+        val choice = Choice(checkNotNull(condition.choice), depth, openBranches, conditional)
         fun outcome(applies: Applies, branch: Branch, outcomeEvaluation: () -> Evaluation?) =
             subschemas.firstOrNull { it.applies == applies }?.takeIf { branch in openBranches }
                 ?.let { KeptBranch(it.resolved, BranchStep(choice, branch, it.resolved), lazy(outcomeEvaluation)) }
         return listOfNotNull(
-            outcome(Applies.Then, Branch.Then) { conditional?.then?.resolved },
-            outcome(Applies.Else, Branch.Else) { conditional?.otherwise?.resolved }
+            outcome(Applies.Then, Branch.Then) { conditional.value?.then?.resolved },
+            outcome(Applies.Else, Branch.Else) { conditional.value?.otherwise?.resolved }
         )
     }
 }
