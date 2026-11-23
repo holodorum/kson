@@ -24,6 +24,20 @@ class SchemaConditionTest {
     }
 
     @Test
+    fun missingTestedPropertiesRemainUndecidedEvenWhenOptional() {
+        val document = value("note: hi")
+        for (source in listOf(
+            "properties: { kind: { const: dog } }",
+            "required: [kind]",
+            "{ properties: { kind: { const: dog } }, required: [kind] }",
+            """{ anyOf: [{ properties: { kind: { const: dog } } }, false] }""",
+            $$"""{ '$ref': '#/$defs/Kind', '$defs': { Kind: { properties: { kind: { const: dog } } } } }"""
+        )) {
+            assertCondition(Decision.UNDECIDED, source, document)
+        }
+    }
+
+    @Test
     fun authoredMatchingAndContradictingPinsAreBothUndecided() {
         val source = "properties: { kind: { const: dog } }"
         for (kind in listOf("dog", "cat")) {
@@ -78,6 +92,18 @@ class SchemaConditionTest {
     }
 
     @Test
+    fun decisiveAlternativesDominateUnknownInputs() {
+        val document = value("note: hi")
+        val missing = "{ properties: { kind: { const: dog } } }"
+        assertCondition(Decision.NO_MATCH, "allOf: [$missing, false]", document)
+        assertCondition(Decision.MATCH, "anyOf: [$missing, true]", document)
+        assertCondition(Decision.UNDECIDED, "oneOf: [true, $missing]", document)
+        assertCondition(Decision.NO_MATCH, "oneOf: [true, true, $missing]", document)
+        assertCondition(Decision.UNDECIDED, "not: $missing", document)
+        assertCondition(Decision.NO_MATCH, "not: true", document)
+    }
+
+    @Test
     fun aCommittedContradictionDominatesAMissingProperty() {
         assertCondition(
             Decision.NO_MATCH,
@@ -120,6 +146,25 @@ class SchemaConditionTest {
             assertEquals(document.location, message.location)
             assertEquals(MessageType.SCHEMA_ARRAY_ITEMS_NOT_UNIQUE.create(), message.message)
         }
+    }
+
+    @Test
+    fun anUndecidedConditionalKeepsEitherCompatibleArm() {
+        val conditional = schema(
+            """
+                {
+                    if: { properties: { kind: { const: dog } } },
+                    then: { properties: { size: { type: number } } },
+                    else: { properties: { size: { type: string } } }
+                }
+            """.trimIndent()
+        )
+        assertFalse(rulesOutBranch(conditional, value("size: 1")))
+        assertFalse(rulesOutBranch(conditional, value("size: large")))
+        assertTrue(rulesOutBranch(conditional, value("size: true")))
+        assertTrue(rulesOutBranch(conditional, value("{ kind: dog, size: large }")))
+        assertTrue(rulesOutBranch(conditional, value("{ kind: cat, size: 1 }")))
+        assertFalse(rulesOutBranch(schema("{ if: { required: [kind] }, then: false }"), value("size: 1")))
     }
 
     @Test

@@ -36,7 +36,7 @@ import org.kson.value.KsonValue
  * @param authoring The regions of the document where more input may still go.  Only the decisions of the evaluations
  *   read them.
  */
-internal class SchemaEvaluator(private val authoring: List<AuthoringRegion> = emptyList()) {
+internal class SchemaEvaluator(val authoring: List<AuthoringRegion> = emptyList()) {
     /** The record of [schema] evaluated against [instance] */
     fun evaluate(schema: JsonSchema, instance: KsonValue): Evaluation = when (schema) {
         is JsonBooleanSchema -> Evaluation(
@@ -65,8 +65,8 @@ internal class SchemaEvaluator(private val authoring: List<AuthoringRegion> = em
     private fun step(keyword: CompiledKeyword, instance: KsonValue): Step? = when (keyword) {
         is SchemaAssertion -> asserted(keyword, instance)
         is AllOfValidator -> allOf(keyword, instance)
-        is AnyOfValidator -> union(exclusive = false, keyword.anyOf, instance)
-        is OneOfValidator -> union(exclusive = true, keyword.oneOf, instance)
+        is AnyOfValidator -> union(exclusive = false, keyword.declared, keyword.anyOf, instance)
+        is OneOfValidator -> union(exclusive = true, keyword.declared, keyword.oneOf, instance)
         is NotValidator -> Not(lazy(LazyThreadSafetyMode.NONE) { evaluate(keyword.notSchema, instance) })
         is IfValidator -> conditional(keyword, instance)
         is PropertiesValidator -> properties(keyword, instance)
@@ -83,8 +83,13 @@ internal class SchemaEvaluator(private val authoring: List<AuthoringRegion> = em
     private fun allOf(applicator: AllOfValidator, instance: KsonValue) =
         AllOf(applicator.allOf.map { evaluate(it, instance) })
 
-    private fun union(exclusive: Boolean, branches: List<JsonSchema>, instance: KsonValue) =
-        Union(exclusive, LazyEvaluations(branches.size) { evaluate(branches[it], instance) })
+    /** The union of the [declared] branches, of which [branches] are those that compile */
+    private fun union(
+        exclusive: Boolean,
+        declared: List<JsonSchema?>,
+        branches: List<JsonSchema>,
+        instance: KsonValue
+    ) = Union(exclusive, declared, LazyEvaluations(branches.size) { evaluate(branches[it], instance) }, instance, this)
 
     private fun conditional(applicator: IfValidator, instance: KsonValue) = Conditional(
         evaluate(applicator.ifSchema, instance),

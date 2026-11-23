@@ -42,6 +42,15 @@ class SchemaTupleAssessmentTest {
     }
 
     @Test
+    fun missingTupleInputKeepsEitherCompatibleConditionalArm() {
+        val conditional = schema("{ if: { items: [{ const: dog }] }, then: false, else: true }")
+        assertEquals(Decision.UNDECIDED, condition(conditional, value("[]")))
+        assertFalse(rulesOutBranch(conditional, value("[]")))
+        assertTrue(rulesOutBranch(conditional, value("[dog]")))
+        assertFalse(rulesOutBranch(conditional, value("[cat]")))
+    }
+
+    @Test
     fun homogeneousAndUndeclaredFutureItemsDoNotAddUncertainty() {
         for (source in listOf("items: { const: dog }", "items: []", "{ items: [true], additionalItems: false }")) {
             assertEquals(Decision.MATCH, condition(schema(source), value("[]")), source)

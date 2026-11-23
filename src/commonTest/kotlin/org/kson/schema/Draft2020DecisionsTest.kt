@@ -47,6 +47,31 @@ class Draft2020DecisionsTest {
     }
 
     @Test
+    fun aRefBesideAOneOfDecidesAlongWithTheBranchesItsPinsLeaveOpen() {
+        val schema = draft2020(
+            $$"""
+                '$defs': { Named: { properties: { name: { type: string } }, required: [name] } },
+                '$ref': '#/$defs/Named',
+                oneOf: [
+                    { properties: { kind: { const: circle }, radius: { type: number } } },
+                    { properties: { kind: { const: square }, side: { type: number } } }
+                ]
+            """
+        )
+        val unnamedCircle = evaluate(schema, value("{ kind: circle, radius: 1 }"))
+        val (ref, union) = unnamedCircle.steps
+
+        assertEquals(Decision.UNDECIDED, assertIs<Ref>(ref).decision(Question.CONDITION, unnamedCircle))
+        assertEquals(Decision.MATCH, assertIs<Union>(union).decision(Question.CONDITION, unnamedCircle))
+        assertEquals(listOf(0), union.open)
+        assertEquals(Decision.UNDECIDED, unnamedCircle.condition)
+        assertEquals(Decision.MATCH, condition(schema, value("{ kind: circle, radius: 1, name: c }")))
+        // the pin keeps the circle open whatever is wrong in it, but not what is wrong beside the union
+        assertFalse(rulesOutBranch(schema, value("{ kind: circle, radius: big, name: c }")))
+        assertTrue(rulesOutBranch(schema, value("{ kind: circle, radius: 1, name: 5 }")))
+    }
+
+    @Test
     fun aRefThatLeadsBackDecidesNothingWhileTheKeywordsBesideItStillDecide() {
         val schema = draft2020($$"'$ref': '#', minimum: 1")
 

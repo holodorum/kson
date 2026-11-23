@@ -17,6 +17,13 @@ import org.kson.value.KsonValue
 internal enum class Decision {
     MATCH, NO_MATCH, UNDECIDED;
 
+    /** The decision about the opposite, as `not` reads it: what is undecided stays so */
+    fun opposite(): Decision = when (this) {
+        MATCH -> NO_MATCH
+        NO_MATCH -> MATCH
+        UNDECIDED -> UNDECIDED
+    }
+
     companion object {
         /** [MATCH] if a check [holds], else [NO_MATCH] */
         fun of(holds: Boolean): Decision = if (holds) MATCH else NO_MATCH
@@ -35,6 +42,36 @@ internal enum class Decision {
                 if (decision == UNDECIDED) undecided = true
             }
             return if (undecided) UNDECIDED else MATCH
+        }
+
+        /**
+         * Whether any of [decisions] holds: [MATCH] if any is, else [UNDECIDED] if any is, else [NO_MATCH].  Reads
+         * [decisions] only up to the first [MATCH].
+         */
+        fun any(decisions: Sequence<Decision>): Decision {
+            var undecided = false
+            for (decision in decisions) {
+                if (decision == MATCH) return MATCH
+                if (decision == UNDECIDED) undecided = true
+            }
+            return if (undecided) UNDECIDED else NO_MATCH
+        }
+
+        /**
+         * Whether exactly one of [decisions] holds: [NO_MATCH] if two are [MATCH], else [UNDECIDED] if any is, else
+         * whether one is [MATCH].  Reads [decisions] only up to a second [MATCH].
+         */
+        fun exactlyOne(decisions: Sequence<Decision>): Decision {
+            var matches = 0
+            var undecided = false
+            for (decision in decisions) {
+                when (decision) {
+                    MATCH -> if (++matches > 1) return NO_MATCH
+                    UNDECIDED -> undecided = true
+                    NO_MATCH -> Unit
+                }
+            }
+            return if (undecided) UNDECIDED else of(matches == 1)
         }
     }
 }
@@ -109,10 +146,9 @@ internal sealed interface Step {
 
     /**
      * What the keyword decides about the instance of [evaluation], the record this step belongs to, reading the
-     * decision [question] asks for from the evaluations the keyword combines.  Unless a step says otherwise, its
-     * keyword decides nothing.
+     * decision [question] asks for from the evaluations the keyword combines
      */
-    fun decision(question: Question, evaluation: Evaluation): Decision = Decision.UNDECIDED
+    fun decision(question: Question, evaluation: Evaluation): Decision
 }
 
 /** The [failures] that [assertion] found */
@@ -158,14 +194,61 @@ internal class AllOf(val members: List<Evaluation>) : Step {
 }
 
 /**
- * `anyOf`, or `oneOf` if [exclusive]: the evaluation of each of its [branches] that compiles, in declared order, worked
- * out when first read
+ * `anyOf`, or `oneOf` if [exclusive], applied to [instance]: the evaluation of each of its [branches] that compiles, in
+ * declared order, worked out when first read
+ *
+ * @param declared every branch at its index in the `anyOf` or `oneOf` list, with null where a branch doesn't compile
  */
-internal class Union(val exclusive: Boolean, val branches: List<Evaluation>) : Step {
+internal class Union(
+    val exclusive: Boolean,
+    private val declared: List<JsonSchema?>,
+    val branches: List<Evaluation>,
+    private val instance: KsonValue,
+    private val evaluator: SchemaEvaluator
+) : Step {
+    // worked out when first read, as validation never reads it
+    private var openCache: List<Int>? = null
+
     override val valid: Boolean get() = if (exclusive) branches.count { it.valid } == 1 else branches.any { it.valid }
 
     // a half-typed document may match several `oneOf` branches until the disambiguating value is typed
     override val partialOk: Boolean get() = branches.any { it.partialOk }
+
+    /**
+     * The indices in the `anyOf` or `oneOf` list of the branches the author could still mean, in order.  The pins in
+     * [instance] (see [Pins.ofAll]) decide before the branches do:
+     *  - [Pins.None]: every branch, as the mistake doesn't say which was meant.
+     *  - [Pins.Pinned]: the branches the pins pick, whatever else is wrong in them, and those of the others that
+     *    aren't ruled out.
+     *  - [Pins.Candidates]: those of the branches the pins leave that aren't ruled out.  If none is left, the branches
+     *    the pins ruled out instead, as a mistyped pin is then the likeliest reason nothing fits.
+     *
+     * A branch is ruled out when its evaluation's [Evaluation.branch] is [Decision.NO_MATCH].  A branch that doesn't
+     * compile pins nothing and is never ruled out.
+     */
+    val open: List<Int>
+        get() = openCache ?: leftOpen().also { openCache = it }
+
+    /** The evaluation of the branch at [index] in the `anyOf` or `oneOf` list, or null if the branch doesn't compile */
+    fun branchAt(index: Int): Evaluation? =
+        if (declared[index] == null) null else branches[declared.subList(0, index).count { it != null }]
+
+    override fun decision(question: Question, evaluation: Evaluation): Decision = when (question) {
+        Question.CONDITION -> {
+            val decisions = branches.asSequence().map { it.condition }
+            if (exclusive) Decision.exactlyOne(decisions) else Decision.any(decisions)
+        }
+        Question.BRANCH -> Decision.of(open.isNotEmpty())
+    }
+
+    private fun leftOpen(): List<Int> {
+        fun notRuledOut(indices: List<Int>) = indices.filterNot { branchAt(it)?.branch == Decision.NO_MATCH }
+        return when (val pins = Pins.ofAll(declared, instance, evaluator.authoring.map { it.location })) {
+            is Pins.None -> declared.indices.toList()
+            is Pins.Pinned -> (pins.branches + notRuledOut(pins.others)).sorted()
+            is Pins.Candidates -> notRuledOut(pins.branches).ifEmpty { pins.ruledOut }
+        }
+    }
 }
 
 /** `not`: the evaluation of the subschema the instance must fail as a finished document, worked out when first read */
@@ -176,6 +259,13 @@ internal class Not(private val negation: Lazy<Evaluation>) : Step {
 
     // a half-typed value that satisfies the subschema may still diverge from it once finished
     override val partialOk: Boolean get() = true
+
+    // a value that satisfies the subschema now may still diverge from it once finished, so a `not` never rules a
+    // branch out
+    override fun decision(question: Question, evaluation: Evaluation): Decision = when (question) {
+        Question.CONDITION -> negated.condition.opposite()
+        Question.BRANCH -> Decision.UNDECIDED
+    }
 }
 
 /**
@@ -208,6 +298,24 @@ internal class Conditional(
         condition.valid -> then
         otherwise?.partialOk != false -> otherwise
         else -> then
+    }
+
+    /**
+     * Reads the [condition] by its [Evaluation.condition], whatever [question] asks, and the outcome it picks by
+     * [question].  An undecided condition still decides where `then` and `else` decide alike.  An outcome that isn't
+     * declared passes.
+     */
+    override fun decision(question: Question, evaluation: Evaluation): Decision {
+        fun decisionOf(outcome: Evaluation?) = outcome?.decision(question) ?: Decision.MATCH
+        return when (condition.condition) {
+            Decision.MATCH -> decisionOf(then)
+            Decision.NO_MATCH -> decisionOf(otherwise)
+            Decision.UNDECIDED -> {
+                val thenDecision = decisionOf(then)
+                val bothAgree = thenDecision != Decision.UNDECIDED && thenDecision == decisionOf(otherwise)
+                if (bothAgree) thenDecision else Decision.UNDECIDED
+            }
+        }
     }
 }
 
