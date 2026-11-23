@@ -197,4 +197,88 @@ class BidirectionalIfThenCompletionTest : SchemaCompletionTest {
         assertTrue("bark" in labels, "bark must be present when nested if matches, got: $labels")
         assertFalse("meow" in labels, "meow must not leak from nested else when if matches, got: $labels")
     }
+
+    /**
+     * A union keeps every branch open when the value contradicts all their pins, but as an `if` condition it fails, so
+     * the `if` takes `else`.
+     */
+    @Test
+    fun testIfWhoseUnionConditionMatchesNoBranchTakesElse() {
+        val schema = """
+            {
+                "type": "object",
+                "properties": { "kind": { "type": "string" } },
+                "if": {
+                    "anyOf": [
+                        { "properties": { "kind": { "const": "dog" } } },
+                        { "properties": { "kind": { "const": "cat" } } }
+                    ]
+                },
+                "then": { "properties": { "pet": { "type": "string" } } },
+                "else": { "properties": { "wild": { "type": "string" } } }
+            }
+        """
+
+        assertCompletionLabels(schema,
+            """
+                kind: fox
+                <caret>
+            """.trimIndent(),
+            listOf("wild"),
+            "A union condition matching no branch should only offer the else branch")
+    }
+
+    @Test
+    fun testIfWhoseUnionConditionFailsInsideTheBranchItsPinSelectsTakesElse() {
+        val schema = """
+            {
+                "type": "object",
+                "properties": { "kind": { "type": "string" }, "radius": {} },
+                "if": {
+                    "oneOf": [
+                        { "properties": { "kind": { "const": "circle" }, "radius": { "type": "number" } } },
+                        { "properties": { "kind": { "const": "square" } } }
+                    ]
+                },
+                "then": { "properties": { "wellFormed": { "type": "string" } } },
+                "else": { "properties": { "malformed": { "type": "string" } } }
+            }
+        """
+
+        assertCompletionLabels(schema,
+            """
+                kind: circle
+                radius: big
+                <caret>
+            """.trimIndent(),
+            listOf("malformed"),
+            "What is wrong inside the selected branch should still make the if false")
+    }
+
+    @Test
+    fun testIfUnderADraft2020_12RefWithKeywordsBesideItDecidesByTheDocument() {
+        val schema = $$"""
+            {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "properties": { "pet": { "$ref": "#/$defs/pet", "properties": { "name": { "type": "string" } } } },
+                "$defs": {
+                    "pet": {
+                        "properties": { "kind": { "type": "string" } },
+                        "if": { "properties": { "kind": { "const": "dog" } } },
+                        "then": { "properties": { "bark": { "type": "string" } } },
+                        "else": { "properties": { "meow": { "type": "string" } } }
+                    }
+                }
+            }
+        """
+
+        assertCompletionLabels(schema, "pet:\n  kind: dog\n  <caret>", listOf("bark", "name"), "A dog takes then")
+        assertCompletionLabels(schema, "pet:\n  kind: cat\n  <caret>", listOf("meow", "name"), "A cat takes else")
+        assertCompletionLabels(
+            schema,
+            "pet:\n  name: Rex\n  <caret>",
+            listOf("bark", "kind", "meow"),
+            "Without a kind yet the condition is undecided"
+        )
+    }
 }

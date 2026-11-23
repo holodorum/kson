@@ -4,12 +4,12 @@ import org.kson.ast.AstNode
 import org.kson.ast.ObjectNode
 import org.kson.parser.Location
 import org.kson.schema.Applies
+import org.kson.schema.Decision
 import org.kson.schema.Evaluation
 import org.kson.schema.IndexedSchemaDocuments
 import org.kson.schema.SchemaChoice
 import org.kson.schema.Subschema
 import org.kson.schema.SchemaNode
-import org.kson.schema.SchemaProgress
 import org.kson.schema.Union
 import org.kson.value.KsonBoolean
 import org.kson.value.KsonObject
@@ -63,8 +63,8 @@ internal val KsonValue.isFalseSchema: Boolean
 
 /**
  * Navigates a document's [TreePointer] through a schema, returning all sub-schemas at the
- * target location fully flattened (combinators exploded, unions narrowed by the record of the
- * schema holding them against the document, conditionals by [evaluateIf]).
+ * target location fully flattened (combinators exploded, unions and conditionals narrowed by
+ * the record of the schema holding them against the document).
  *
  * The navigator is built on two primitives:
  * - [stepInto]: structural per-token descent through a single schema, no combinator
@@ -144,8 +144,7 @@ internal class SchemaNavigator(
         val docNodes = documentAst?.let { AstNodeWalker.nodesAlong(it, documentPointer) }.orEmpty()
         // the node each token is read in: the root, then the node the token before it stepped to
         val containers = listOfNotNull(documentAst) + docNodes
-        val rootValue = documentAst?.takeIf { narrow }?.toKsonValueOrNull()
-        var current = flatten(root, rootValue, evaluationOf(root.schema, rootValue), depth = 0)
+        var current = flatten(root, evaluationOf(root.schema, documentValueOf(documentAst)), depth = 0)
 
         for ((index, token) in tokens.withIndex()) {
             current = step(current, token, containers.getOrNull(index), docNodes.getOrNull(index), depth = index + 1)
@@ -185,17 +184,24 @@ internal class SchemaNavigator(
         depth: Int
     ): List<NavigatedSchema> {
         val arrayIndex = arrayIndex(token, container)
-        val docValue = node?.takeIf { narrow }?.toKsonValueOrNull()
+        val docValue = documentValueOf(node)
         return schemas.flatMap { stepInto(it, token, arrayIndex) }
-            .flatMap { flatten(it, docValue, evaluationOf(it.schema, docValue), depth) }
+            .flatMap { flatten(it, evaluationOf(it.schema, docValue), depth) }
     }
+
+    /**
+     * The value of [node] to narrow by, converted when first read: null when not narrowing, and without a node or for
+     * one that doesn't convert
+     */
+    private fun documentValueOf(node: AstNode?): Lazy<KsonValue?> =
+        lazy { node?.takeIf { narrow }?.toKsonValueOrNull() }
 
     /**
      * The record of [schema] against [docValue], the document value at its level, made when first read: only where
      * flattening has a choice to read it for.  Null without a document value, or where [schema] doesn't compile.
      */
-    private fun evaluationOf(schema: SchemaNode, docValue: KsonValue?): Lazy<Evaluation?> =
-        lazy { docValue?.let { schema.evaluate(it, incompleteRegion) } }
+    private fun evaluationOf(schema: SchemaNode, docValue: Lazy<KsonValue?>): Lazy<Evaluation?> =
+        lazy { docValue.value?.let { schema.evaluate(it, incompleteRegion) } }
 
     /**
      * Returns the list index [token] names, or null when [token] is a property name.  In an object [container] every
@@ -245,9 +251,9 @@ internal class SchemaNavigator(
         }
 
     /**
-     * Flatten a schema's top-level branches, narrowing each against [docVal] — the
-     * document value at this level (the object/array/scalar that contains these
-     * combinators) — and [evaluation], the record of [navigated] against it.  Handles:
+     * Flatten a schema's top-level branches, narrowing each by [evaluation], the record of
+     * [navigated] against the document value at this level (the object/array/scalar that
+     * contains these combinators).  Handles:
      *   - oneOf / anyOf: a branch is emitted only when the record leaves it open (see
      *     [Union.open]).  Because narrowing happens where the combinator lives, sibling
      *     discriminators (e.g. a `const` on a property other than the one being navigated to)
@@ -255,21 +261,17 @@ internal class SchemaNavigator(
      *     ancestor context.  Without a record, all branches are emitted (nothing to narrow against).
      *   - allOf, and a `$ref` that keeps the keywords beside it: unconditional expansion,
      *     every branch emitted (all must hold).
-     *   - if / then / else: see [evaluateIf].  A matching `if` emits `then`; a
-     *     failed `if` emits `else`; an undecidable `if` (no document, unparseable
-     *     condition, or failing only because a required discriminator isn't present yet)
-     *     emits both branches.
+     *   - if / then / else: see [conditionalBranches].  A condition that holds emits `then`,
+     *     one that fails emits `else`, and one the document doesn't decide yet emits both.
      *
      * Recurses into each branch so nested combinators/conditionals are fully flattened,
-     * each narrowed against the same [docVal] and the branch's own evaluation, which the
-     * record of [navigated] holds.
+     * each narrowed by the branch's own evaluation, which the record of [navigated] holds.
      *
      * The parent [navigated] is preserved at the head of the result so its title, description,
      * and constraints remain available.
      */
     private fun flatten(
         navigated: NavigatedSchema,
-        docVal: KsonValue?,
         evaluation: Lazy<Evaluation?>,
         depth: Int,
         inProgress: MutableList<KsonValue> = mutableListOf()
@@ -290,7 +292,7 @@ internal class SchemaNavigator(
 
         fun addBranch(branch: KeptBranch) {
             val navigatedBranch = NavigatedSchema(branch.schema, navigated.branchTrail + listOfNotNull(branch.step))
-            results.addAll(flatten(navigatedBranch, docVal, branch.evaluation, depth, inProgress))
+            results.addAll(flatten(navigatedBranch, branch.evaluation, depth, inProgress))
         }
 
         for (alternatives in subschemas.filter { it.applies is Applies.Alternative }.groupBy { it.keyword }.values) {
@@ -299,7 +301,7 @@ internal class SchemaNavigator(
 
         inPlaceSchemas(subschemas, evaluation).forEach(::addBranch)
 
-        conditionalBranches(subschemas, docVal, evaluation, depth).forEach(::addBranch)
+        conditionalBranches(subschemas, evaluation, depth).forEach(::addBranch)
 
         inProgress.removeAt(inProgress.size - 1)
         return results
@@ -351,28 +353,28 @@ internal class SchemaNavigator(
     }
 
     /**
-     * The `then`/`else` branches an `if` conditional contributes, per [evaluateIf] against [docVal]:
-     * a matching `if` yields `then`; a failed `if` yields `else`; an undecidable `if` yields both.
-     * Empty when there is no `if`.  Ordering (`then` before `else`) matches the flattened result order.
-     * Each takes its evaluation from [evaluation], the record of the schema holding the `if`.
+     * The `then`/`else` branches an `if` conditional contributes, as [evaluation], the record of the schema holding
+     * the `if`, decides its condition (see [Evaluation.condition]): a condition that holds yields `then`, one that
+     * fails yields `else`, and one the document doesn't decide yet yields both, as do an `if` without a record and one
+     * that doesn't compile.  Empty when there is no `if`.  Ordering (`then` before `else`) matches the flattened result
+     * order.  Each takes its evaluation from the same record.
      *
      * Each step lists the outcomes left open, even one whose keyword the schema leaves out: the document
      * may still take it, and it constrains nothing.
      */
     private fun conditionalBranches(
         subschemas: List<Subschema>,
-        docVal: KsonValue?,
         evaluation: Lazy<Evaluation?>,
         depth: Int
     ): List<KeptBranch> {
         val condition = subschemas.firstOrNull { it.applies == Applies.Condition } ?: return emptyList()
-        val openBranches = when (evaluateIf(condition.resolved, docVal)) {
-            IfState.MATCH -> listOf(Branch.Then)
-            IfState.NO_MATCH -> listOf(Branch.Else)
-            IfState.UNDETERMINED -> listOf(Branch.Then, Branch.Else)
+        val conditional = evaluation.value?.conditional
+        val openBranches = when (conditional?.condition?.condition ?: Decision.UNDECIDED) {
+            Decision.MATCH -> listOf(Branch.Then)
+            Decision.NO_MATCH -> listOf(Branch.Else)
+            Decision.UNDECIDED -> listOf(Branch.Then, Branch.Else)
         }
         val choice = Choice(checkNotNull(condition.choice), depth, openBranches)
-        val conditional by lazy { evaluation.value?.conditional }
         fun outcome(applies: Applies, branch: Branch, outcomeEvaluation: () -> Evaluation?) =
             subschemas.firstOrNull { it.applies == applies }?.takeIf { branch in openBranches }
                 ?.let { KeptBranch(it.resolved, BranchStep(choice, branch), lazy(outcomeEvaluation)) }
@@ -380,29 +382,5 @@ internal class SchemaNavigator(
             outcome(Applies.Then, Branch.Then) { conditional?.then?.resolved },
             outcome(Applies.Else, Branch.Else) { conditional?.otherwise?.resolved }
         )
-    }
-
-    /** Classify [ifCondition] against [docVal] into an [IfState]. */
-    private fun evaluateIf(ifCondition: SchemaNode, docVal: KsonValue?): IfState {
-        if (docVal == null) return IfState.UNDETERMINED
-        val progress = SchemaProgress(ifCondition)
-        if (progress.accepts(docVal)) return IfState.MATCH
-        return if (progress.rejects(docVal, forgiving = incompleteRegion)) {
-            IfState.NO_MATCH
-        } else {
-            IfState.UNDETERMINED
-        }
-    }
-
-    /** Outcome of evaluating an `if` condition during [SchemaNavigator] flattening. */
-    private enum class IfState {
-        /** The document satisfies the condition, so `then` applies. */
-        MATCH,
-
-        /** The document contradicts the condition, so `else` applies. */
-        NO_MATCH,
-
-        /** The condition can't be decided yet, e.g. a discriminator isn't typed, so `then` and `else` both apply. */
-        UNDETERMINED
     }
 }

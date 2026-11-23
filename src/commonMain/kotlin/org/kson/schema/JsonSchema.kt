@@ -31,16 +31,6 @@ sealed interface JsonSchema: Validator {
     SchemaEvaluator().evaluate(this, ksonValue).report(messageSink, sourceContext.mode)
 }
 
-internal fun JsonSchema.isValid(
-  ksonValue: KsonValue,
-  messageSink: MessageSink,
-  sourceContext: SourceContext = SourceContext()
-): Boolean {
-  val numErrors = messageSink.loggedMessages().size
-  validate(ksonValue, messageSink, sourceContext)
-  return messageSink.loggedMessages().size == numErrors
-}
-
 /**
  * The main [JsonSchema] object representation
  */

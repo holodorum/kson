@@ -3433,6 +3433,17 @@ class SchemaCompletionLocationTest {
     }
 
     @Test
+    fun testMissingOptionalOrRequiredConditionOffersBothBranches() {
+        for (condition in listOf("properties: { kind: { const: dog } }", "required: [kind]")) {
+            assertCompletionLabels(
+                "{ if: { $condition }, then: { properties: { dogOnly: true } }, else: { properties: { catOnly: true } } }",
+                "note: hi\n<caret>",
+                setOf("dogOnly", "catOnly")
+            )
+        }
+    }
+
+    @Test
     fun testCommittedConditionSelectsThenOrElse() {
         val schema = """
             {
@@ -3443,5 +3454,25 @@ class SchemaCompletionLocationTest {
         """.trimIndent()
         assertCompletionLabels(schema, "kind: dog\n<caret>", setOf("dogOnly"))
         assertCompletionLabels(schema, "kind: cat\n<caret>", setOf("catOnly"))
+    }
+
+    @Test
+    fun testMatchingAuthoredConditionThroughARefKeepsItsOuterUnionBranch() {
+        assertCompletionLabels(
+            $$"""
+                {
+                    anyOf: [{ type: string }, { '$ref': '#/$defs/Conditional' }],
+                    '$defs': {
+                        Conditional: {
+                            if: { properties: { kind: { const: dog } } },
+                            then: { properties: { kind: { const: dog }, size: { type: boolean } } },
+                            else: { properties: { kind: { const: cat }, size: { type: number } } }
+                        }
+                    }
+                }
+            """.trimIndent(),
+            "kind: 'dog<caret>'\nsize: 1",
+            setOf("dog", "cat")
+        )
     }
 }
