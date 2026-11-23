@@ -91,8 +91,8 @@ private fun absentInput(schema: JsonSchema): Decision =
  * [condition] and [branch] decide about a document that may not be finished, in which [evaluator] knows the regions
  * being typed.  Each is worked out when first read, and validation reads neither.
  *
- * Outside core, a record is made by [SchemaNode.evaluate] and read for its [condition] and through the steps of the
- * keywords that combine subschemas or choose among them: [union], [allOf], [conditional] and [ref].
+ * Outside core, a record is made by [SchemaNode.evaluate] and read for its [valid] and [condition] and through the
+ * steps of the keywords that combine subschemas or choose among them: [union], [allOf], [conditional] and [ref].
  */
 class Evaluation internal constructor(
     internal val schema: JsonSchema,
@@ -106,7 +106,7 @@ class Evaluation internal constructor(
     private var branchCache: Decision? = null
 
     /** Whether [instance] is valid against [schema] as a finished document */
-    internal val valid: Boolean
+    val valid: Boolean
         get() = validCache ?: steps.all { it.valid }.also { validCache = it }
 
     /**
