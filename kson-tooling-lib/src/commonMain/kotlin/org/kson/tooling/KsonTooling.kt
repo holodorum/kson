@@ -134,7 +134,7 @@ object KsonTooling {
         val indexedDocuments = IndexedSchemaDocuments(SchemaDocument(parsedSchema))
         val pathToHolder = AstNodeWalker.nodesAlong(schemaAst, documentPointer).dropLast(1)
             .map { it.toKsonValueOrNull() ?: return emptyList() }
-        val baseUri = indexedDocuments.rootSchema.descend(pathToHolder).innerBaseUri
+        val baseUri = indexedDocuments.rootSchema.innerBaseUriAlong(pathToHolder)
         val target = (indexedDocuments.resolveRef(ref, baseUri) as? RefResolution.Found)
             ?.target ?: return emptyList()
 

@@ -38,6 +38,13 @@ data class SchemaNode internal constructor(
     fun descend(path: List<KsonValue>): SchemaNode = path.fold(this) { parent, child -> parent.enter(child) }
 
     /**
+     * Returns the base URI inside the last value of [path], or [innerBaseUri] when the path is empty.  The first value
+     * must sit directly inside this schema, and each later value directly inside the value before it.
+     */
+    fun innerBaseUriAlong(path: List<KsonValue>): UriReference =
+        path.fold(innerBaseUri) { baseUri, child -> baseUri.withIdOf(child, draft) }
+
+    /**
      * The direct subschemas of this schema, in the order validation applies their keywords.  The schema its `$ref`
      * names comes first, if the `$ref` keeps the keywords beside it.
      */
