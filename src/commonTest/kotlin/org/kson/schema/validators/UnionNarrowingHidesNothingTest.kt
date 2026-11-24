@@ -40,7 +40,7 @@ class UnionNarrowingHidesNothingTest : JsonSchemaTest {
             listOf(SCHEMA_REQUIRED_PROPERTY_MISSING)
         )
 
-        assertEquals("Missing required properties: needs_pinned", errors[0].message.toString())
+        assertEquals("Missing required properties in Pinned: needs_pinned", errors[0].message.toString())
         assertEquals(
             "Other sub-schemas tried:\n" +
                 "- Other:\n" +
@@ -271,7 +271,7 @@ class UnionNarrowingHidesNothingTest : JsonSchemaTest {
             listOf(SCHEMA_REQUIRED_PROPERTY_MISSING)
         )
 
-        assertEquals("Missing required properties: z", errors[0].message.toString())
+        assertEquals("Missing required properties in W: z", errors[0].message.toString())
         assertEquals(
             "Other sub-schemas tried:\n" +
                 "- A:\n" +

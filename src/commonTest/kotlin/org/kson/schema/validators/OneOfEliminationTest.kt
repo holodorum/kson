@@ -562,7 +562,7 @@ class OneOfEliminationTest : JsonSchemaTest {
             )
         )
 
-        assertEquals("Missing required properties: need_b", errors[0].message.toString())
+        assertEquals("Missing required properties in BranchB: need_b", errors[0].message.toString())
         assertListings(errors[0], SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
     }
 

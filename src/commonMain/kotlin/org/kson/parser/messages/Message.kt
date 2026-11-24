@@ -391,7 +391,6 @@ enum class MessageType(
             val schemaTitle = parsedArgs.getArg(SCHEMA_TITLE)
             val allowedProperties = parsedArgs.getArg("Allowed Properties")
             val allowedPatterns = parsedArgs.getArg("Allowed Patterns")
-            val suffix = if (schemaTitle.isNullOrEmpty()) "" else " in $schemaTitle"
             val hasNames = !allowedProperties.isNullOrEmpty()
             val hasPatterns = !allowedPatterns.isNullOrEmpty()
             val allowedSuffix = when {
@@ -400,7 +399,7 @@ enum class MessageType(
                 hasPatterns -> ". Property names must match $allowedPatterns"
                 else -> ""
             }
-            return "Additional property '$propertyName' is not allowed$suffix$allowedSuffix"
+            return "Additional property '$propertyName' is not allowed${inSchema(schemaTitle)}$allowedSuffix"
         }
     },
     SCHEMA_ADDITIONAL_PROPERTY_SCHEMA_MISMATCH(MessageSeverity.ERROR) {
@@ -599,12 +598,13 @@ enum class MessageType(
     },
     SCHEMA_REQUIRED_PROPERTY_MISSING(MessageSeverity.ERROR) {
         override fun expectedArgs(): List<String> {
-            return listOf("Missing Properties")
+            return listOf("Missing Properties", SCHEMA_TITLE)
         }
 
         override fun doFormat(parsedArgs: ParsedErrorArgs): String {
             val missingProperties = parsedArgs.getArg("Missing Properties")
-            return "Missing required properties: $missingProperties"
+            val schemaTitle = parsedArgs.getArg(SCHEMA_TITLE)
+            return "Missing required properties${inSchema(schemaTitle)}: $missingProperties"
         }
     },
     SCHEMA_STRING_ARRAY_ENTRY_ERROR(MessageSeverity.ERROR) {
@@ -1173,6 +1173,8 @@ internal const val STRING_QUOTING_HINT = "If a string was intended, add quotes: 
  * [withoutSchemaTitle] relies on.
  */
 private const val SCHEMA_TITLE = "Schema Title"
+
+private fun inSchema(schemaTitle: String?): String = if (schemaTitle.isNullOrEmpty()) "" else " in $schemaTitle"
 
 /** Returns the title this message names its schema by, or null if it names none */
 internal val Message.schemaTitle: String?

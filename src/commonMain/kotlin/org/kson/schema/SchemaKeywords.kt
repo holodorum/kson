@@ -129,7 +129,7 @@ internal object RequiredKeyword : SchemaKeyword(setOf("required")) {
                 context.messageSink.error(element.location, SCHEMA_STRING_ARRAY_ENTRY_ERROR.create("required"))
             }
         }
-        return RequiredValidator(requiredArrayEntries)
+        return RequiredValidator(requiredArrayEntries, context.title)
     }
 }
 

@@ -3,6 +3,8 @@ package org.kson.schema
 import org.kson.parser.LoggedMessage
 import org.kson.parser.MessageSink
 import org.kson.parser.messages.MessageType
+import org.kson.parser.messages.schemaTitle
+import org.kson.parser.messages.withoutSchemaTitle
 import org.kson.schema.validators.LabelledMessageSink
 import org.kson.schema.validators.TypeValidator
 import org.kson.schema.validators.reportUnionMatchFailure
@@ -12,11 +14,37 @@ import org.kson.value.KsonValue
 
 /** Reports to [messageSink] what validating this record's instance in [mode] finds wrong */
 internal fun Evaluation.report(messageSink: MessageSink, mode: ValidationMode) {
+    val failures = MessageSink()
     for (step in steps) {
-        step.report(messageSink, mode, instance)
+        step.report(failures, mode, instance)
         // the wrong type: nothing else can meaningfully be checked
-        if (step is Asserted && step.assertion is TypeValidator && !step.valid) return
+        if (step is Asserted && step.assertion is TypeValidator && !step.valid) break
     }
+    messageSink.log(failures.loggedMessages().withOneErrorPerMissingRequiredList())
+}
+
+/**
+ * Returns these failures with one `required` error for each place and list of missing properties, as several schemas
+ * that require the same properties of one object, such as a variant and the base it extends, would otherwise each
+ * report them.  The error kept is the first that names its schema, or else the first.
+ */
+private fun List<LoggedMessage>.withOneErrorPerMissingRequiredList(): List<LoggedMessage> {
+    val kept = mutableListOf<LoggedMessage>()
+    val indexOfMissingList = HashMap<LoggedMessage, Int>()
+    for (failure in this) {
+        val missingList = failure.takeIf { it.message.type == MessageType.SCHEMA_REQUIRED_PROPERTY_MISSING }
+            ?.let { it.copy(message = it.message.withoutSchemaTitle()) }
+        val index = missingList?.let { indexOfMissingList[it] }
+        if (index == null) {
+            missingList?.let { indexOfMissingList[it] = kept.size }
+            kept += failure
+        } else {
+            val first = kept[index]
+            val named = if (first.message.schemaTitle == null && failure.message.schemaTitle != null) failure else first
+            kept[index] = named.copy(related = (first.related + failure.related).distinct())
+        }
+    }
+    return kept
 }
 
 /** Whether validating this record's instance in [mode] finds nothing wrong */

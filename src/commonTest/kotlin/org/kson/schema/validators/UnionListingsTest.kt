@@ -135,7 +135,7 @@ class UnionListingsTest : JsonSchemaTest {
             "Additional property 'radiuss' is not allowed in Circle. Allowed properties: kind, radius",
             errors[0].message.toString()
         )
-        assertEquals("Missing required properties: radius", errors[1].message.toString())
+        assertEquals("Missing required properties in Circle: radius", errors[1].message.toString())
         assertEquals(
             "Other sub-schemas tried:\n" +
                 "- Square:\n" +
@@ -316,6 +316,143 @@ class UnionListingsTest : JsonSchemaTest {
                 "B: Missing required properties: x" to Coordinates(0, 0)
             ),
             errors.single().relatedAt()
+        )
+    }
+
+    /** A `required` error leaves out a title equal to its branch's label, and keeps one under a description. */
+    @Test
+    fun testAListedRequiredErrorNamesItsBranchOnce() {
+        val errors = assertKsonSchemaErrors(
+            "{}",
+            """
+                {"oneOf": [
+                  {"title": "Circle", "description": "round", "required": ["radius"]},
+                  {"title": "Square", "required": ["side"]}
+                ]}
+            """.trimIndent(),
+            listOf(SCHEMA_ONE_OF_VALIDATION_FAILED)
+        )
+
+        assertEquals(
+            listOf(
+                "Value matches none of these sub-schemas:" to Coordinates(0, 0),
+                "round: Missing required properties in Circle: radius" to Coordinates(0, 0),
+                "Square: Missing required properties: side" to Coordinates(0, 0)
+            ),
+            errors[0].relatedAt()
+        )
+    }
+
+    /** Titled branches that both lack only `id` share one error without a title. */
+    @Test
+    fun testTitledBranchesThatLackTheSamePropertyShareOneError() {
+        val errors = assertKsonSchemaErrors(
+            "name: x",
+            """
+                {"oneOf": [
+                  {"title": "A", "required": ["id"], "properties": {"name": {}, "a": {}}},
+                  {"title": "B", "required": ["id"], "properties": {"name": {}, "b": {}}}
+                ]}
+            """.trimIndent(),
+            listOf(SCHEMA_REQUIRED_PROPERTY_MISSING)
+        )
+
+        assertEquals("Missing required properties: id", errors.single().message.toString())
+        assertListings(errors.single())
+    }
+
+    /** Branches listed by their descriptions share the `id` both lack, though each error names its own title. */
+    @Test
+    fun testDescribedBranchesThatLackTheSamePropertyShareOneError() {
+        val errors = assertKsonSchemaErrors(
+            "name: x",
+            """
+                {"oneOf": [
+                  {"title": "A", "description": "first", "required": ["id"], "properties": {"name": {}, "a": {}}},
+                  {"title": "B", "description": "second", "required": ["id"], "properties": {"name": {}, "b": {}}}
+                ]}
+            """.trimIndent(),
+            listOf(SCHEMA_REQUIRED_PROPERTY_MISSING)
+        )
+
+        assertEquals("Missing required properties: id", errors.single().message.toString())
+        assertListings(errors.single())
+    }
+
+    /** A `kind` one branch requires through a titled base and another requires itself is one shared error. */
+    @Test
+    fun testAnInheritedAndAnOwnRequiredErrorAreShared() {
+        val errors = assertKsonSchemaErrors(
+            "{}",
+            $$"""
+                {
+                  "oneOf": [
+                    {"title": "Circle", "allOf": [{"$ref": "#/definitions/shape"}]},
+                    {"title": "Square", "required": ["kind"]}
+                  ],
+                  "definitions": {
+                    "shape": {"title": "Shape", "required": ["kind"]}
+                  }
+                }
+            """.trimIndent(),
+            listOf(SCHEMA_REQUIRED_PROPERTY_MISSING)
+        )
+
+        assertEquals("Missing required properties: kind", errors.single().message.toString())
+        assertListings(errors.single())
+    }
+
+    /** A branch whose own `required` and an `allOf` member's both lack `id` lists it once. */
+    @Test
+    fun testABranchListsARequiredErrorItsLayersRepeatOnce() {
+        val errors = assertKsonSchemaErrors(
+            "q: 1",
+            """
+                {"oneOf": [
+                  {"title": "A", "required": ["id"], "allOf": [{"required": ["id"]}], "properties": {"a": {}}},
+                  {"title": "B", "required": ["x"], "properties": {"b": {}}}
+                ]}
+            """.trimIndent(),
+            listOf(SCHEMA_ONE_OF_VALIDATION_FAILED)
+        )
+
+        assertEquals(
+            "Value matches none of these sub-schemas:\n" +
+                "- A:\n" +
+                "    - Missing required properties: id (1:1)\n" +
+                "- B:\n" +
+                "    - Missing required properties: x (1:1)",
+            errors.single().related.single().summary.toString()
+        )
+        assertEquals(
+            listOf(
+                "Value matches none of these sub-schemas:" to Coordinates(0, 0),
+                "A: Missing required properties: id" to Coordinates(0, 0),
+                "B: Missing required properties: x" to Coordinates(0, 0)
+            ),
+            errors.single().relatedAt()
+        )
+    }
+
+    /** An empty shape lacks a different pair of properties in each branch: its one error lists what each lacks. */
+    @Test
+    fun testAnEmptyShapeListsWhatEachBranchLacks() {
+        val errors = assertKsonSchemaErrorAtLocation(
+            "shape: {}",
+            shapes,
+            listOf(SCHEMA_ONE_OF_VALIDATION_FAILED),
+            listOf(Location(Coordinates(0, 7), Coordinates(0, 9), 7, 9))
+        )
+
+        assertEquals(
+            "Value matches none of these sub-schemas:\n" +
+                "- Circle:\n" +
+                "    - Missing required properties: kind, radius (1:8)\n" +
+                "- Square:\n" +
+                "    - Missing required properties: kind, side (1:8)\n" +
+                "- Tri:\n" +
+                "    - Missing required properties: kind, base (1:8)",
+            errors.single().related.single().summary.toString()
         )
     }
 
@@ -641,7 +778,7 @@ class UnionListingsTest : JsonSchemaTest {
         )
 
         assertEquals(
-            "Missing required properties: need1\n" +
+            "Missing required properties in I1: need1\n" +
                 "O1: Other sub-schemas tried: (3:3)\n" +
                 "- I2:\n" +
                 "    - Value must be exactly equal to \"i2\" (3:6)\n" +

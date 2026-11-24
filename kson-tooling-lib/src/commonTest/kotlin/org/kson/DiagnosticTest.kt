@@ -379,7 +379,7 @@ class DiagnosticTest {
             listOf(
                 "Additional property 'radiuss' is not allowed in Circle. Allowed properties: kind, radius" to
                     Range(2, 2, 2, 9),
-                "Missing required properties: radius" to Range(1, 2, 1, 7)
+                "Missing required properties in Circle: radius" to Range(1, 2, 1, 7)
             ),
             diagnostics.map { it.message to it.range }
         )
