@@ -333,13 +333,13 @@ class DiagnosticTest {
                 DiagnosticRelatedInformation("Circle: Value must be exactly equal to \"circle\"", Range(1, 8, 1, 14)),
                 DiagnosticRelatedInformation("Square: Value must be exactly equal to \"square\"", Range(1, 8, 1, 14)),
                 DiagnosticRelatedInformation(
-                    "Square: Additional property 'radius' is not allowed in Square. Allowed properties: kind, side",
+                    "Square: Additional property 'radius' is not allowed. Allowed properties: kind, side",
                     Range(2, 2, 2, 8)
                 ),
                 DiagnosticRelatedInformation("Square: Missing required properties: side", Range(1, 2, 1, 7)),
                 DiagnosticRelatedInformation("Tri: Value must be exactly equal to \"tri\"", Range(1, 8, 1, 14)),
                 DiagnosticRelatedInformation(
-                    "Tri: Additional property 'radius' is not allowed in Tri. Allowed properties: kind, base",
+                    "Tri: Additional property 'radius' is not allowed. Allowed properties: kind, base",
                     Range(2, 2, 2, 8)
                 ),
                 DiagnosticRelatedInformation("Tri: Missing required properties: base", Range(1, 2, 1, 7))
@@ -353,11 +353,11 @@ class DiagnosticTest {
                 "    - Value must be exactly equal to \"circle\" (2:9)\n" +
                 "- Square:\n" +
                 "    - Value must be exactly equal to \"square\" (2:9)\n" +
-                "    - Additional property 'radius' is not allowed in Square. Allowed properties: kind, side (3:3)\n" +
+                "    - Additional property 'radius' is not allowed. Allowed properties: kind, side (3:3)\n" +
                 "    - Missing required properties: side (2:3)\n" +
                 "- Tri:\n" +
                 "    - Value must be exactly equal to \"tri\" (2:9)\n" +
-                "    - Additional property 'radius' is not allowed in Tri. Allowed properties: kind, base (3:3)\n" +
+                "    - Additional property 'radius' is not allowed. Allowed properties: kind, base (3:3)\n" +
                 "    - Missing required properties: base (2:3)",
             diagnostic.messageWithRelatedInformation
         )
@@ -387,10 +387,10 @@ class DiagnosticTest {
             listOf(
                 "Other sub-schemas tried:",
                 "Square: Value must be exactly equal to \"square\"",
-                "Square: Additional property 'radiuss' is not allowed in Square. Allowed properties: kind, side",
+                "Square: Additional property 'radiuss' is not allowed. Allowed properties: kind, side",
                 "Square: Missing required properties: side",
                 "Tri: Value must be exactly equal to \"tri\"",
-                "Tri: Additional property 'radiuss' is not allowed in Tri. Allowed properties: kind, base",
+                "Tri: Additional property 'radiuss' is not allowed. Allowed properties: kind, base",
                 "Tri: Missing required properties: base"
             ),
             diagnostics[0].relatedInformation.map { it.message }

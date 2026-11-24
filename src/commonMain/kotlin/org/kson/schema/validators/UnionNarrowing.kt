@@ -9,6 +9,7 @@ import org.kson.parser.messages.Message
 import org.kson.parser.messages.MessageType
 import org.kson.parser.messages.MessageType.SCHEMA_OTHER_SUB_SCHEMA_ERRORS
 import org.kson.parser.messages.MessageType.SCHEMA_SUB_SCHEMA_ERRORS
+import org.kson.parser.messages.withoutSchemaTitle
 import org.kson.schema.JsonObjectSchema
 import org.kson.schema.JsonSchema
 import org.kson.schema.Pins
@@ -57,8 +58,11 @@ internal fun reportUnionMatchFailure(
         .map { matchAttemptMessageSinks[it] }
 
     // Errors all the likely branches agree on are reported once, right where they occur
-    val reportedSeparately = enumErrors.loggedMessages().toSet() + errorsSharedBy(leading)
+    val shared = errorsSharedBy(leading, sourceContext.mode)
+    val reportedSeparately = enumErrors.loggedMessages().toSet() + shared.reported
     reportedSeparately.forEach { messageSink.log(it) }
+    // the errors reported separately, also as each branch logged them
+    val alreadyReported = reportedSeparately + shared.logged
 
     val anchor = ksonValue.location.trimToFirstLine()
     fun listing(heading: MessageType, subSchemas: List<LabelledMessageSink>) =
@@ -74,10 +78,10 @@ internal fun reportUnionMatchFailure(
     }
 
     // Then whatever else the likely branches complain about.  A union without branches only gets its no-match error.
-    val leadingHaveUnreportedErrors = leading.any { (it.messageSink.loggedMessages() - reportedSeparately).isNotEmpty() }
+    val leadingHaveUnreportedErrors = leading.any { (it.messageSink.loggedMessages() - alreadyReported).isNotEmpty() }
     val listings = mutableListOf<RelatedMessages>()
     val explained = if (reportedSeparately.isEmpty() || leadingHaveUnreportedErrors) {
-        if (leading.isNotEmpty()) listings += subSchemaErrors(SCHEMA_SUB_SCHEMA_ERRORS, leading, anchor, reportedSeparately)
+        if (leading.isNotEmpty()) listings += subSchemaErrors(SCHEMA_SUB_SCHEMA_ERRORS, leading, anchor, alreadyReported)
         LoggedMessage(anchor, noMatchMessage)
     } else {
         reportedSeparately.first()
@@ -92,20 +96,32 @@ internal fun reportUnionMatchFailure(
 }
 
 /**
- * Finds the errors that every one of [subSchemas] logged.  A shared error keeps the listings that explain it in each
- * sub-schema, and each such listing names the sub-schema it was found in.
+ * Finds the errors that every one of [subSchemas] logged.  Several sub-schemas share an error whichever schema each
+ * names in it, as they are compared without that title, and it is reported once: as they logged it if it reads the
+ * same in each, and otherwise without the title.  A single sub-schema's errors, and those of a
+ * [ValidationMode.PARTIAL] report, are compared and reported as logged.  A shared error keeps the listings that explain
+ * it in each sub-schema, and each such listing names the sub-schema it was found in.
  */
-private fun errorsSharedBy(subSchemas: List<LabelledMessageSink>): Set<LoggedMessage> {
-    val shared = subSchemas.map { it.messageSink.loggedMessages().toSet() }
-        .reduceOrNull { shared, next -> shared intersect next } ?: return emptySet()
-    val merged = MessageSink()
-    for (subSchema in subSchemas) {
-        subSchema.messageSink.loggedMessages().filter { it in shared }.forEach { error ->
-            merged.log(error.copy(related = error.related.map { it.foundIn(subSchema.label) }))
-        }
+private fun errorsSharedBy(subSchemas: List<LabelledMessageSink>, mode: ValidationMode): SharedErrors {
+    val withoutTitles = mode == ValidationMode.FULL && subSchemas.size > 1
+    fun LoggedMessage.compared() = if (withoutTitles) copy(message = message.withoutSchemaTitle()) else this
+    val shared = subSchemas.map { subSchema -> subSchema.messageSink.loggedMessages().map { it.compared() }.toSet() }
+        .reduceOrNull { shared, next -> shared intersect next } ?: return SharedErrors(emptySet(), emptySet())
+    val logged = subSchemas.flatMap { subSchema ->
+        subSchema.messageSink.loggedMessages().filter { it.compared() in shared }.map { subSchema to it }
     }
-    return merged.loggedMessages().toSet()
+    val messagesLogged = logged.groupBy({ (_, error) -> error.compared() }, { (_, error) -> error.message })
+    val reported = MessageSink()
+    for ((subSchema, error) in logged) {
+        val compared = error.compared()
+        val asReported = if (messagesLogged.getValue(compared).distinct().size == 1) error else compared
+        reported.log(asReported.copy(related = error.related.map { it.foundIn(subSchema.label) }))
+    }
+    return SharedErrors(reported.loggedMessages().toSet(), logged.mapTo(mutableSetOf()) { (_, error) -> error })
 }
+
+/** The errors that sub-schemas share, each [reported] once, and [logged] as each sub-schema logged them */
+private class SharedErrors(val reported: Set<LoggedMessage>, val logged: Set<LoggedMessage>)
 
 /**
  * The indices of the [branches] that lead the report, per [reportUnionMatchFailure]; the enum errors
