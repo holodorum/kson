@@ -213,7 +213,7 @@ internal object DiagnosticBuilder {
             severity = toDiagnosticSeverity(logged.message.type.severity),
             range = toRange(logged.location),
             relatedInformation = logged.relatedMessages().map {
-                DiagnosticRelatedInformation(it.text, toRange(it.location))
+                DiagnosticRelatedInformation(it.text, toRange(it.location), it.schemaLocation?.let(::toRange))
             },
             messageWithRelatedInformation = logged.fullText()
         )

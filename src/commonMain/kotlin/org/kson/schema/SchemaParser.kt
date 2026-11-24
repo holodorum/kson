@@ -55,7 +55,7 @@ internal object SchemaParser {
         val refValidator = refKeyword?.let { compileKeyword(it, schema, schemaObject, context) }
         if (context.isNoSchema) return null
         if (hasHidingRef(schemaObject, draft)) {
-            return JsonObjectSchema(null, null, null, null, null, listOfNotNull(refValidator))
+            return JsonObjectSchema(null, null, null, null, null, listOfNotNull(refValidator), schema)
         }
 
         reportNonStringId(schemaObject, messageSink)
@@ -67,7 +67,7 @@ internal object SchemaParser {
 
         return JsonObjectSchema(
             metadata.title, metadata.description, metadata.comment, metadata.default,
-            typeValidator, validators
+            typeValidator, validators, schema
         )
     }
 

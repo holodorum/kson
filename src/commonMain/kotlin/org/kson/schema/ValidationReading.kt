@@ -89,8 +89,11 @@ private fun Union.reportNoMatch(messageSink: MessageSink, instance: KsonValue) {
 }
 
 /** What [read] finds wrong with this record's instance, labelled as a union's report names the branch it tried */
-internal fun Evaluation.attempt(read: (Evaluation, MessageSink) -> Unit): LabelledMessageSink =
-    LabelledMessageSink(schema.descriptionWithDefault(), MessageSink().also { read(this, it) })
+internal fun Evaluation.attempt(read: (Evaluation, MessageSink) -> Unit): LabelledMessageSink = LabelledMessageSink(
+    schema.descriptionWithDefault(),
+    MessageSink().also { read(this, it) },
+    (schema as? JsonObjectSchema)?.declaredAt()
+)
 
 /** What a union reports when its instance matches none of its branches */
 internal val Union.noMatch: Message

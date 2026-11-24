@@ -54,9 +54,9 @@ data class LoggedMessage(
 
 /**
  * A listing that explains a [LoggedMessage], such as what each branch of a failed `oneOf` found.  The listing is about
- * the value at [location].  [summary] is its heading followed by what it lists, as text, and [entries] are what it
- * lists, each at its own location.  [path] names the branches of outer unions the listing was found in, outermost
- * first.
+ * the value at [location].  [summary] is its heading followed by what it lists, as text for readers that show only
+ * text, and [entries] are what it lists for readers that show them beside the message.  [path] names the branches of
+ * outer unions the listing was found in, outermost first.
  */
 data class RelatedMessages(
     val location: Location,
@@ -70,10 +70,8 @@ data class RelatedMessages(
         return "${named(lines.first())} ${location.positionInText()}" + lines.drop(1).joinToString("") { "\n$it" }
     }
 
-    /** The heading at [location], then the [entries], each named after [path] */
-    fun messages(): List<RelatedMessage> =
-        (listOf(RelatedMessage(location, summary.toString().lines().first())) + entries)
-            .map { it.copy(text = named(it.text)) }
+    /** The [entries], each named after [path]: a reader that shows them beside the message needs no heading */
+    fun messages(): List<RelatedMessage> = entries.map { it.copy(text = named(it.text)) }
 
     /** This listing as found in the branch [label] of an outer union */
     fun foundIn(label: String): RelatedMessages = copy(path = listOf(label) + path)
@@ -82,8 +80,12 @@ data class RelatedMessages(
         path.foldRight(text) { label, named -> MessageType.SCHEMA_SUB_SCHEMA_ERROR.create(label, named).toString() }
 }
 
-/** One message of a [RelatedMessages], which [text] says about what is at [location] */
-data class RelatedMessage(val location: Location, val text: String)
+/**
+ * One message of a [RelatedMessages], which [text] says about what is at [location].  Where it is about a schema
+ * declared in the root document of the schema being applied, such as a union's branch, [schemaLocation] is where that
+ * schema is in that document.
+ */
+data class RelatedMessage(val location: Location, val text: String, val schemaLocation: Location? = null)
 
 /** Where this location starts, as a listing writes it in its text: `(line:column)`, counting from 1 */
 internal fun Location.positionInText(): String = "(${start.line + 1}:${start.column + 1})"

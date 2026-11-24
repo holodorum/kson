@@ -490,8 +490,8 @@ impl Message {
         FromKotlinObject::from_kotlin_object(result)
     }
 
-    /// The messages in the listings that explain this one, each once and at its own place: a listing's heading at the
-    /// value its union is about, then what the listing lists
+    /// The messages in the listings that explain this one, each once, such as a line for each branch of a failed
+    /// `oneOf` saying what it found, at the value the union is about
     pub fn related_information(
         &self,
     ) -> Vec<RelatedInformation> {
@@ -3438,8 +3438,8 @@ impl std::hash::Hash for TranspileOptions {
 }
 
 
-/// A message in a listing that explains a [Message], about what lies from [start] to [end], such as one error a branch
-/// of a failed `oneOf` found, named after that branch
+/// A message in a listing that explains a [Message], about what lies from [start] to [end], such as what a branch of a
+/// failed `oneOf` found, named after that branch
 #[derive(Clone)]
 pub struct RelatedInformation {
     kotlin_ptr: KotlinPtr,

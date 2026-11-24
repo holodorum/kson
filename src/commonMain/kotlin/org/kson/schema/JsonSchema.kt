@@ -1,6 +1,7 @@
 package org.kson.schema
 import org.kson.value.KsonNumber
 import org.kson.value.KsonValue
+import org.kson.parser.Location
 import org.kson.parser.MessageSink
 import org.kson.parser.NumberParser
 import org.kson.schema.validators.AllOfValidator
@@ -39,7 +40,7 @@ sealed interface JsonSchema: Validator {
 }
 
 /**
- * The main [JsonSchema] object representation
+ * The main [JsonSchema] object representation, compiled from the schema at [source]
  */
 internal class JsonObjectSchema(
     val title: String?,
@@ -48,11 +49,22 @@ internal class JsonObjectSchema(
     val default: KsonValue?,
 
     internal val typeValidator: TypeValidator?,
-    internal val keywords: List<CompiledKeyword>
+    internal val keywords: List<CompiledKeyword>,
+    private val source: SchemaNode
 ) : JsonSchema {
 
   override fun descriptionWithDefault(): String {
     return description ?: title ?: synthesizeDescription() ?: GENERIC_OBJECT_SCHEMA_DESCRIPTION
+  }
+
+  /**
+   * Where this schema is declared in the root document of the schema being applied, or null if it is declared in
+   * another document.  For a lone `$ref` that names an object schema declared there, where that schema is.
+   */
+  internal fun declaredAt(): Location? {
+    val target = (keywords.singleOrNull() as? RefValidator)?.resolvedSchema()
+    (target as? JsonObjectSchema)?.declaredAt()?.let { return it }
+    return source.takeIf { it.document === it.indexedDocuments.root }?.value?.location
   }
 
   /** A description from the structure of a lone `$ref` or combinator, or `null` when too generic to name. */

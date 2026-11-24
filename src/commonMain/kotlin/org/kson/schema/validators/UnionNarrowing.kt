@@ -65,7 +65,7 @@ internal fun reportUnionMatchFailure(
     val leadingHaveUnreportedErrors = leading.any { (it.messageSink.loggedMessages() - alreadyReported).isNotEmpty() }
     val listings = mutableListOf<RelatedMessages>()
     val explained = if (reportedSeparately.isEmpty() || leadingHaveUnreportedErrors) {
-        if (leading.isNotEmpty()) listings += subSchemaErrors(SCHEMA_SUB_SCHEMA_ERRORS, leading, anchor, alreadyReported)
+        if (leading.isNotEmpty()) listings += subSchemaErrors(SCHEMA_SUB_SCHEMA_ERRORS, leading, ksonValue, alreadyReported)
         LoggedMessage(anchor, noMatchMessage)
     } else {
         reportedSeparately.first()
@@ -74,7 +74,7 @@ internal fun reportUnionMatchFailure(
     val others = matchAttemptMessageSinks - leading.toSet()
     if (others.isNotEmpty()) {
         val heading = if (leading.isEmpty()) SCHEMA_SUB_SCHEMA_ERRORS else SCHEMA_OTHER_SUB_SCHEMA_ERRORS
-        listings += subSchemaErrors(heading, others, anchor)
+        listings += subSchemaErrors(heading, others, ksonValue)
     }
     messageSink.log(explained.copy(related = listings))
 }

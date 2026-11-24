@@ -497,7 +497,7 @@ class DiagnosticTest {
 
     /**
      * A document that parses gets exactly what [Kson.analyze] reports for it, schema violations and warnings alike,
-     * each with the listings that explain it
+     * each with the listings that explain it.  Only a diagnostic says where in the schema a listed branch is.
      */
     @Test
     fun testDocumentsThatParseAreValidatedAsByAnalyze() {
@@ -515,11 +515,16 @@ class DiagnosticTest {
                     message.headline,
                     DiagnosticSeverity.valueOf(message.severity.name),
                     rangeOf(message.start, message.end),
-                    message.relatedInformation.map { DiagnosticRelatedInformation(it.message, rangeOf(it.start, it.end)) },
+                    message.relatedInformation.map {
+                        DiagnosticRelatedInformation(it.message, rangeOf(it.start, it.end), schemaRange = null)
+                    },
                     message.message
                 )
             }
-            assertEquals(analyzed, validateDocument(content, schema), content)
+            val diagnostics = validateDocument(content, schema).map { diagnostic ->
+                diagnostic.copy(relatedInformation = diagnostic.relatedInformation.map { it.copy(schemaRange = null) })
+            }
+            assertEquals(analyzed, diagnostics, content)
         }
     }
 
@@ -665,6 +670,11 @@ class DiagnosticTest {
         }
     """.trimIndent()
 
+    /** Where in [shapes] the circle, square and tri are declared, which each branch's `$ref` names */
+    private val circle = Range(13, 14, 22, 5)
+    private val square = Range(23, 14, 32, 5)
+    private val tri = Range(33, 11, 42, 5)
+
     /** One typo in the pinned value is one diagnostic, explained by what each branch found */
     @Test
     fun testATypoInAUnionsPinIsOneDiagnosticWithEachBranchAsRelatedInformation() {
@@ -682,20 +692,17 @@ class DiagnosticTest {
         assertEquals(Range(1, 8, 1, 14), diagnostic.range)
         assertEquals(
             listOf(
-                DiagnosticRelatedInformation("Value matches none of these sub-schemas:", Range(1, 2, 1, 7)),
-                DiagnosticRelatedInformation("Circle: Value must be exactly equal to \"circle\"", Range(1, 8, 1, 14)),
-                DiagnosticRelatedInformation("Square: Value must be exactly equal to \"square\"", Range(1, 8, 1, 14)),
+                DiagnosticRelatedInformation("Circle: kind must be \"circle\"", Range(1, 2, 1, 7), circle),
                 DiagnosticRelatedInformation(
-                    "Square: Additional property 'radius' is not allowed. Allowed properties: kind, side",
-                    Range(2, 2, 2, 8)
+                    "Square: kind must be \"square\"; 'radius' is not allowed; missing side",
+                    Range(1, 2, 1, 7),
+                    square
                 ),
-                DiagnosticRelatedInformation("Square: Missing required properties: side", Range(1, 2, 1, 7)),
-                DiagnosticRelatedInformation("Tri: Value must be exactly equal to \"tri\"", Range(1, 8, 1, 14)),
                 DiagnosticRelatedInformation(
-                    "Tri: Additional property 'radius' is not allowed. Allowed properties: kind, base",
-                    Range(2, 2, 2, 8)
-                ),
-                DiagnosticRelatedInformation("Tri: Missing required properties: base", Range(1, 2, 1, 7))
+                    "Tri: kind must be \"tri\"; 'radius' is not allowed; missing base",
+                    Range(1, 2, 1, 7),
+                    tri
+                )
             ),
             diagnostic.relatedInformation
         )
@@ -738,15 +745,18 @@ class DiagnosticTest {
         )
         assertEquals(
             listOf(
-                "Other sub-schemas tried:",
-                "Square: Value must be exactly equal to \"square\"",
-                "Square: Additional property 'radiuss' is not allowed. Allowed properties: kind, side",
-                "Square: Missing required properties: side",
-                "Tri: Value must be exactly equal to \"tri\"",
-                "Tri: Additional property 'radiuss' is not allowed. Allowed properties: kind, base",
-                "Tri: Missing required properties: base"
+                DiagnosticRelatedInformation(
+                    "Square: kind must be \"square\"; 'radiuss' is not allowed; missing side",
+                    Range(1, 2, 1, 7),
+                    square
+                ),
+                DiagnosticRelatedInformation(
+                    "Tri: kind must be \"tri\"; 'radiuss' is not allowed; missing base",
+                    Range(1, 2, 1, 7),
+                    tri
+                )
             ),
-            diagnostics[0].relatedInformation.map { it.message }
+            diagnostics[0].relatedInformation
         )
         assertEquals(emptyList(), diagnostics[1].relatedInformation)
         assertEquals(diagnostics[1].message, diagnostics[1].messageWithRelatedInformation)

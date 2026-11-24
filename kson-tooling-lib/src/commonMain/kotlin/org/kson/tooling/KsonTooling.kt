@@ -510,9 +510,8 @@ enum class StructuralRangeKind {
 /**
  * A diagnostic message from document validation.
  *
- * @param relatedInformation The messages in the listings that explain this one, each once and at its own place in
- *   the document: a listing's heading at the value its union is about, then what the listing lists, such as what each
- *   branch of a failed `oneOf` found
+ * @param relatedInformation The messages in the listings that explain this one, each once, such as one line for each
+ *   branch of a failed `oneOf` saying what it found, at the branch in the schema
  * @param messageWithRelatedInformation [message] followed by those listings as text, for clients that can't show
  *   related information
  */
@@ -525,9 +524,10 @@ data class DiagnosticMessage(
 )
 
 /**
- * A message in a listing that explains a [DiagnosticMessage], about what is at [range].
+ * A message in a listing that explains a [DiagnosticMessage], about what is at [range] in the document.  Where it is
+ * about a schema declared in the document's schema, such as a union's branch, [schemaRange] is where in the schema.
  */
-data class DiagnosticRelatedInformation(val message: String, val range: Range)
+data class DiagnosticRelatedInformation(val message: String, val range: Range, val schemaRange: Range?)
 
 /**
  * Severity of a diagnostic message.
