@@ -1669,6 +1669,33 @@ class FormatterTest {
         )
     }
 
+    /**
+     * Illegal characters are skipped before a list element in error as they are before any other element
+     */
+    @Test
+    fun testIllegalCharactersBeforeAnElementInErrorAreNotWritten() {
+        assertFormatting(
+            """
+            - a
+            - \1.2.3
+            """.trimIndent(),
+            """
+            - a
+            - 1.2.3
+            """.trimIndent()
+        )
+
+        assertFormatting(
+            "[\\1.2.3]",
+            """
+            <
+              - 1.2.3
+            >
+            """.trimIndent(),
+            formattingStyle = FormattingStyle.DELIMITED
+        )
+    }
+
     @Test
     fun testDelimitedFormattingStyleObjects() {
         assertFormatting(

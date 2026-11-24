@@ -56,6 +56,30 @@ class KsonCoreTestListError : KsonCoreTestError {
     }
 
     @Test
+    fun testIllegalCharactersBeforeAnElementInError() {
+        assertParserRejectsSourceWithLocation(
+            "- \\{a: 1",
+            listOf(ILLEGAL_CHARACTERS, OBJECT_NO_CLOSE),
+            listOf(Location.create(0, 2, 0, 3, 2, 3), Location.create(0, 3, 0, 8, 3, 8))
+        )
+        assertParserRejectsSourceWithLocation(
+            "- \\1.2.3",
+            listOf(ILLEGAL_CHARACTERS, INVALID_DIGITS),
+            listOf(Location.create(0, 2, 0, 3, 2, 3), Location.create(0, 3, 0, 8, 3, 8))
+        )
+        assertParserRejectsSourceWithLocation(
+            "[\\1.2.3]",
+            listOf(ILLEGAL_CHARACTERS, INVALID_DIGITS),
+            listOf(Location.create(0, 1, 0, 2, 1, 2), Location.create(0, 2, 0, 7, 2, 7))
+        )
+        assertParserRejectsSourceWithLocation(
+            "[\\:]",
+            listOf(ILLEGAL_CHARACTERS, LIST_INVALID_ELEM),
+            listOf(Location.create(0, 1, 0, 2, 1, 2), Location.create(0, 2, 0, 3, 2, 3))
+        )
+    }
+
+    @Test
     fun testUnopenedDashListError() {
         assertParserRejectsSource(">", listOf(LIST_NO_OPEN))
     }

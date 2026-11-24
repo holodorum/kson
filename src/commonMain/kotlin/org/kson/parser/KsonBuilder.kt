@@ -255,17 +255,12 @@ class KsonBuilder(private val tokens: List<Token>, private val ignoreErrors: Boo
                     LIST_ELEMENT -> {
                         val comments = marker.getComments()
                         /**
-                         * We expect each list element to contain exactly one value.
-                         * Error-recovery markers (e.g. from illegal characters consumed
-                         * by delimitedValue) may appear as additional children alongside
-                         * the value — when that happens, find the single non-error child.
+                         * We expect each list element to contain exactly one value: its last
+                         * child, which may itself be in error.  Error-recovery markers (e.g.
+                         * from illegal characters consumed by delimitedValue) may precede it.
                          */
-                        val nonErrorChildren = childMarkers.filter { it.element != ERROR }
-                        val valueChild = when {
-                            nonErrorChildren.size == 1 -> nonErrorChildren.first()
-                            childMarkers.size == 1 -> childMarkers.first()
-                            else -> throw FatalParseException("list element markers should mark exactly one value")
-                        }
+                        val valueChild = childMarkers.lastOrNull()
+                            ?: throw FatalParseException("list element markers should mark a value")
                         val listElementValue: KsonValueNode =
                             unsafeAstCreate(valueChild) { KsonValueNodeError(it) }
                         ListElementNodeImpl(

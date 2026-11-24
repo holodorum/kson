@@ -172,6 +172,18 @@ class AstNodeWalkerTest {
     }
 
     @Test
+    fun testElementInErrorAfterIllegalCharactersKeepsItsIndex() {
+        val node = parseAst("- one\n- \\1.2.3")
+        assertNotNull(node)
+        val children = walker.getChildren(node)
+        assertIs<NodeChildren.Array<AstNode>>(children)
+        assertEquals(2, children.elements.size)
+        assertEquals("one", (children.elements[0] as StringNodeImpl).processedStringContent)
+        val brokenElement = assertIs<KsonValueNodeError>(children.elements[1])
+        assertEquals("1.2.3", brokenElement.sourceTokens.joinToString("") { it.lexeme.text })
+    }
+
+    @Test
     fun testCompletelyUnparseableDocumentReturnsNull() {
         // Some inputs produce KsonRootError — parseAst returns null
         val node = parseAst("")
