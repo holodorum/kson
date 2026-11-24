@@ -95,6 +95,10 @@ class TrailingCommaCompletionTest {
     @Test
     fun afterAnObjectInJson() = assertRemainingKeysOffered(Syntax.JSON, "object", "{\"x\": 1}", "{}")
 
+    /** The `}` ends an object whose last value is still empty, so the next key goes in the object around it */
+    @Test
+    fun afterAnObjectWithAnEmptyValueInJson() = assertRemainingKeysOffered(Syntax.JSON, "object", "{\"x\": }")
+
     @Test
     fun afterAnArrayInJson() = assertRemainingKeysOffered(Syntax.JSON, "array", "[1, 2]", "[]")
 
@@ -112,6 +116,9 @@ class TrailingCommaCompletionTest {
 
     @Test
     fun afterAnObjectInKson() = assertRemainingKeysOffered(Syntax.KSON, "object", "{x: 1}", "{}")
+
+    @Test
+    fun afterAnObjectWithAnEmptyValueInKson() = assertRemainingKeysOffered(Syntax.KSON, "object", "{x: }")
 
     @Test
     fun afterAnArrayInKson() = assertRemainingKeysOffered(Syntax.KSON, "array", "[1, 2]", "[]")

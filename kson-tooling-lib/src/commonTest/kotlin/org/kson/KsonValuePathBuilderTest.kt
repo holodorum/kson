@@ -229,6 +229,49 @@ class KsonValuePathBuilderTest {
     }
 
     @Test
+    fun testBuildTreePointerToPosition_afterEmptyValueCloser() {
+        // past the `}` of `{a: }` the caret is in the object around it, not in the empty value of `a`
+        assertPathAtCaret(
+            "{x: {a: } <caret> }",
+            expectedPath = JsonPointer.ROOT,
+            includePropertyKeys = false
+        )
+        assertPathAtCaret(
+            "{x: {a: } <caret> }",
+            expectedPath = JsonPointer.fromTokens(listOf("x"))
+        )
+    }
+
+    @Test
+    fun testBuildTreePointerToPosition_afterEmptyValueCloserAndComma_forCompletion() {
+        // past the comma after the `}` of an object with an empty value, the caret is in the container around it
+        assertPathAtCaret(
+            "{\"outer\": {\"x\": },\n<caret>\n}",
+            expectedPath = JsonPointer.ROOT,
+            includePropertyKeys = false
+        )
+        assertPathAtCaret(
+            "{\"outer\": {\"x\": },<caret> \"b\": 2}",
+            expectedPath = JsonPointer.ROOT,
+            includePropertyKeys = false
+        )
+        assertPathAtCaret(
+            "{\"list\": [{\"k\": },<caret> {}]}",
+            expectedPath = JsonPointer.fromTokens(listOf("list")),
+            includePropertyKeys = false
+        )
+    }
+
+    @Test
+    fun testBuildTreePointerToPosition_afterEmptyValueCloserAndComma_forDefinition() {
+        // whitespace past a comma is on the value before it, here the object the `}` closed
+        assertPathAtCaret(
+            "{\"outer\": {\"x\": },\n<caret>\n}",
+            expectedPath = JsonPointer.fromTokens(listOf("outer"))
+        )
+    }
+
+    @Test
     fun testBuildTreePointerToPosition_afterQuotedValueAndComma_forCompletion() {
         // a quoted string's span ends before its close quote, so the comma starts outside it; the caret past the
         // comma is still in `outer`, as it is after an unquoted value
@@ -391,6 +434,71 @@ class KsonValuePathBuilderTest {
             "{status: act<caret>}",
             expectedPath = JsonPointer.fromTokens(listOf("status")),
             includePropertyKeys = true
+        )
+    }
+
+    @Test
+    fun testBuildTreePointerToPosition_betweenColonAndCloser() {
+        // the caret touching the `}` right after a colon is in that empty value, at any depth
+        assertPathAtCaret(
+            "{a: <caret>}",
+            expectedPath = JsonPointer.fromTokens(listOf("a")),
+            includePropertyKeys = false
+        )
+        assertPathAtCaret(
+            "{a: <caret>}",
+            expectedPath = JsonPointer.fromTokens(listOf("a"))
+        )
+        assertPathAtCaret(
+            "{x: {a: <caret>}}",
+            expectedPath = JsonPointer.fromTokens(listOf("x", "a")),
+            includePropertyKeys = false
+        )
+        assertPathAtCaret(
+            "{x: {a: <caret>}}",
+            expectedPath = JsonPointer.fromTokens(listOf("x", "a"))
+        )
+    }
+
+    @Test
+    fun testBuildTreePointerToPosition_betweenColonAndQuotedValue() {
+        // the caret just before a value's open quote is in that value
+        assertPathAtCaret(
+            "{\"a\": <caret>\"x\"}",
+            expectedPath = JsonPointer.fromTokens(listOf("a")),
+            includePropertyKeys = false
+        )
+        assertPathAtCaret(
+            "{\"a\": <caret>\"x\"}",
+            expectedPath = JsonPointer.fromTokens(listOf("a"))
+        )
+    }
+
+    @Test
+    fun testBuildTreePointerToPosition_betweenColonAndUnreadableValue() {
+        // the caret before a value the parser cannot read, here a list without dashes, is still on its property
+        assertPathAtCaret(
+            "{x: <caret><1>}",
+            expectedPath = JsonPointer.fromTokens(listOf("x")),
+            includePropertyKeys = false
+        )
+        assertPathAtCaret(
+            "{x: <caret><1>}",
+            expectedPath = JsonPointer.fromTokens(listOf("x"))
+        )
+    }
+
+    @Test
+    fun testBuildTreePointerToPosition_betweenColonAndComma() {
+        // a comma holds nothing to type, so the caret at it is still right after the colon
+        assertPathAtCaret(
+            "{a: <caret>,}",
+            expectedPath = JsonPointer.fromTokens(listOf("a")),
+            includePropertyKeys = false
+        )
+        assertPathAtCaret(
+            "{a: <caret>,}",
+            expectedPath = JsonPointer.fromTokens(listOf("a"))
         )
     }
 

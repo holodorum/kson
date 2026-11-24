@@ -299,13 +299,19 @@ class KsonValuePathBuilder(
     }
 
     /**
-     * Finds the nearest COLON at or before [lastToken] in the meaningful token stream.
-     * Returns the COLON token if [lastToken] is itself a COLON, or if the token
-     * immediately preceding [lastToken] is a COLON (handles the case where the cursor
-     * lands on a delimiter right after an empty value position).
+     * Finds the COLON that the caret follows with no value between them.
+     * Returns [lastToken] if it is a COLON.  Returns the token immediately preceding [lastToken] if that is
+     * a COLON and the caret is inside [lastToken], either end included: the caret on a delimiter right after
+     * an empty value position, as at the `}` of `{a: <caret>}`.  A caret past [lastToken] does not follow
+     * that colon directly, whatever token comes before [lastToken].
      */
-    private fun findNearestPrecedingColon(lastToken: Token, meaningfulTokens: List<Token>): Token? {
+    private fun findNearestPrecedingColon(
+        lastToken: Token,
+        isLocationInsideToken: Boolean,
+        meaningfulTokens: List<Token>
+    ): Token? {
         if (lastToken.tokenType == TokenType.COLON) return lastToken
+        if (!isLocationInsideToken) return null
         val idx = meaningfulTokens.indexOf(lastToken)
         if (idx <= 0) return null
         val prev = meaningfulTokens[idx - 1]
@@ -329,7 +335,7 @@ class KsonValuePathBuilder(
         includePropertyKeys: Boolean,
         meaningfulTokens: List<Token>
     ): CaretPath {
-        val colonToken = lastToken?.let { findNearestPrecedingColon(it, meaningfulTokens) }
+        val colonToken = lastToken?.let { findNearestPrecedingColon(it, isLocationInsideToken, meaningfulTokens) }
         val colonPropertyName = colonToken?.let { findPropertyNameBeforeColon(it, meaningfulTokens) }
 
         // Cases are tried in priority order; each helper returns null when its case does not apply,
