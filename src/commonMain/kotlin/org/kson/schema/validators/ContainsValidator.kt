@@ -8,7 +8,7 @@ import org.kson.schema.JsonSchema
 import org.kson.validation.SourceContext
 import org.kson.validation.ValidationMode
 
-internal class ContainsValidator(private val containsSchema: JsonSchema) : SchemaApplicator {
+internal class ContainsValidator(internal val containsSchema: JsonSchema) : SchemaApplicator {
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
         val node = ksonValue as? KsonList ?: return
         // a half-typed array may not contain the required element yet — incompleteness, not a contradiction

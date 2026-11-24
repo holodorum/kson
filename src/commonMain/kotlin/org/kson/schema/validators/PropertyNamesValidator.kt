@@ -5,7 +5,7 @@ import org.kson.parser.MessageSink
 import org.kson.schema.JsonSchema
 import org.kson.validation.SourceContext
 
-internal class PropertyNamesValidator(private val propertyNamesSchema: JsonSchema) : SchemaApplicator {
+internal class PropertyNamesValidator(internal val propertyNamesSchema: JsonSchema) : SchemaApplicator {
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
         val node = objectView(ksonValue) ?: return
         node.propertyMap.forEach { (_, property) ->

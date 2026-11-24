@@ -6,6 +6,7 @@ import org.kson.schema.validators.SchemaApplicator
 import org.kson.schema.validators.SchemaAssertion
 import org.kson.validation.SourceContext
 import org.kson.validation.ValidationMode
+import org.kson.value.KsonObjectProperty
 import org.kson.value.KsonValue
 
 /**
@@ -88,6 +89,87 @@ internal class Conditional(val condition: Evaluation, val then: Evaluation?, val
         otherwise?.partialOk != false -> otherwise
         else -> then
     }
+}
+
+/**
+ * `properties`, `patternProperties` and `additionalProperties`
+ *
+ * @param declared the evaluations of the declared properties the object has, in declared order
+ * @param patterned the evaluations of each property against each pattern its name matches
+ * @param rejected a failure for each property that neither `properties` nor `patternProperties` covers, when
+ *   `additionalProperties` is `false`
+ * @param additional the properties that neither covers, with their evaluations, when `additionalProperties` is a schema
+ */
+internal class Properties(
+    val declared: List<Evaluation>,
+    val patterned: List<Evaluation>,
+    val rejected: List<LoggedMessage>,
+    val additional: List<AdditionalProperty>
+) : Step {
+    override val valid: Boolean
+        get() = rejected.isEmpty() && declared.all { it.valid } && patterned.all { it.valid } &&
+            additional.all { it.evaluation.valid }
+    override val partialOk: Boolean
+        get() = rejected.isEmpty() && declared.all { it.partialOk } && patterned.all { it.partialOk } &&
+            additional.all { it.evaluation.partialOk }
+}
+
+/** A [property] that neither `properties` nor `patternProperties` covers, and its value's [evaluation] */
+internal class AdditionalProperty(val property: KsonObjectProperty, val evaluation: Evaluation)
+
+/**
+ * `items` and `additionalItems`.  [leading] holds the evaluations of the items `items` applies to, in order.  For the
+ * items after a tuple of `items`, [rejected] holds a failure when `additionalItems` is `false`, and [additional] their
+ * evaluations when it is a schema.
+ */
+internal class Items(
+    val leading: List<Evaluation>,
+    val rejected: List<LoggedMessage>,
+    val additional: List<Evaluation>
+) : Step {
+    override val valid: Boolean get() = rejected.isEmpty() && leading.all { it.valid } && additional.all { it.valid }
+    override val partialOk: Boolean
+        get() = rejected.isEmpty() && leading.all { it.partialOk } && additional.all { it.partialOk }
+}
+
+/** `contains`: the evaluation of every item of the list, which must have one that passes as a finished document */
+internal class Contains(val items: List<Evaluation>) : Step {
+    override val valid: Boolean get() = items.any { it.valid }
+
+    // a half-typed array may not contain the required element yet
+    override val partialOk: Boolean get() = true
+}
+
+/** `propertyNames`: the evaluation of the name of each property of the object, in order */
+internal class PropertyNames(val names: List<Evaluation>) : Step {
+    override val valid: Boolean get() = names.all { it.valid }
+    override val partialOk: Boolean get() = names.all { it.partialOk }
+}
+
+/** `dependencies`: each one whose property the object has, in declared order */
+internal class Dependencies(val dependencies: List<Dependency>) : Step {
+    override val valid: Boolean get() = dependencies.all { it.valid }
+    override val partialOk: Boolean get() = dependencies.all { it.partialOk }
+}
+
+/** One of `dependencies` whose property the object has */
+internal sealed interface Dependency {
+    val valid: Boolean
+    val partialOk: Boolean
+}
+
+/** A list of properties the object must also have: a failure for each it lacks */
+internal class RequiredDependency(val failures: List<LoggedMessage>) : Dependency {
+    override val valid: Boolean get() = failures.isEmpty()
+
+    // a not-yet-typed required dependency is mere incompleteness
+    override val partialOk: Boolean get() = true
+}
+
+/** A schema the object must pass because it has the property [requiredBy], and the object's [evaluation] against it */
+internal class SchemaDependency(val requiredBy: KsonObjectProperty, val evaluation: Evaluation) : Dependency {
+    override val valid: Boolean get() = evaluation.valid
+    override val partialOk: Boolean get() = evaluation.partialOk
 }
 
 /** An [applicator] whose subschemas aren't recorded, so that validating [instance] with it decides the step */

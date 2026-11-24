@@ -4,6 +4,7 @@ import org.kson.value.KsonObject
 import org.kson.value.KsonObjectProperty
 import org.kson.value.KsonValue
 import org.kson.parser.Location
+import org.kson.parser.LoggedMessage
 import org.kson.parser.MessageSink
 import org.kson.parser.messages.MessageType
 import org.kson.schema.JsonSchema
@@ -13,8 +14,8 @@ import org.kson.validation.SourceContext
 internal data class CompiledPatternSchema(val regex: Regex, val schema: JsonSchema?)
 
 internal class PropertiesValidator(internal val propertySchemas: Map<String, JsonSchema?>?,
-                          private val compiledPatterns: List<CompiledPatternSchema>?,
-                          private val additionalPropertiesValidator: AdditionalPropertiesValidator?)
+                          internal val compiledPatterns: List<CompiledPatternSchema>?,
+                          internal val additionalPropertiesValidator: AdditionalPropertiesValidator?)
     : SchemaApplicator {
 
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
@@ -73,16 +74,20 @@ internal data class AdditionalPropertiesBooleanValidator(
     private val allowedPatterns: List<String>,
 ) : AdditionalPropertiesValidator {
     override fun validateProperties(remainingProperties: Map<String, KsonObjectProperty>, location: Location, messageSink: MessageSink, sourceContext: SourceContext) {
-        if (!allowed && remainingProperties.isNotEmpty()) {
-            val allowedPropertiesString = allowedPropertyNames.joinToString(", ")
-            val allowedPatternsString = allowedPatterns.joinToString(" or ") { "'$it'" }
-            remainingProperties.forEach { (_, property) ->
-                messageSink.error(
-                    property.propName.location, MessageType.SCHEMA_ADDITIONAL_PROPERTIES_NOT_ALLOWED.create(
-                        property.propName.value, schemaTitle ?: "", allowedPropertiesString, allowedPatternsString
-                    )
+        failures(remainingProperties.values).forEach { messageSink.error(it.location, it.message) }
+    }
+
+    /** A failure for each of the [remaining] properties, which neither `properties` nor `patternProperties` covers */
+    fun failures(remaining: Collection<KsonObjectProperty>): List<LoggedMessage> {
+        if (allowed || remaining.isEmpty()) return emptyList()
+        val allowedPropertiesString = allowedPropertyNames.joinToString(", ")
+        val allowedPatternsString = allowedPatterns.joinToString(" or ") { "'$it'" }
+        return remaining.map { property ->
+            LoggedMessage(
+                property.propName.location, MessageType.SCHEMA_ADDITIONAL_PROPERTIES_NOT_ALLOWED.create(
+                    property.propName.value, schemaTitle ?: "", allowedPropertiesString, allowedPatternsString
                 )
-            }
+            )
         }
     }
 }

@@ -28,14 +28,26 @@ internal fun Evaluation.passes(mode: ValidationMode): Boolean =
 
 private fun Step.report(messageSink: MessageSink, mode: ValidationMode, instance: KsonValue) {
     when (this) {
-        is Asserted -> if (assertion.whenUnfinished.reportedIn(mode)) messageSink.log(failures)
-        is AllOf -> members.forEach { it.report(messageSink, mode) }
+        is Asserted -> report(messageSink, mode)
+        is AllOf -> report(messageSink, mode)
         is Union -> report(messageSink, mode, instance)
         is Not -> report(messageSink, mode, instance)
-        is Conditional -> outcomeIn(mode)?.report(messageSink, mode)
+        is Conditional -> report(messageSink, mode)
+        is Properties -> report(messageSink, mode)
+        is Items -> report(messageSink, mode)
+        is Contains -> report(messageSink, mode, instance)
+        is PropertyNames -> report(messageSink, mode)
+        is Dependencies -> report(messageSink, mode)
         is Opaque -> applicator.validate(instance, messageSink, SourceContext(mode = mode))
     }
 }
+
+private fun Asserted.report(messageSink: MessageSink, mode: ValidationMode) {
+    if (assertion.whenUnfinished.reportedIn(mode)) messageSink.log(failures)
+}
+
+private fun AllOf.report(messageSink: MessageSink, mode: ValidationMode) =
+    members.forEach { it.report(messageSink, mode) }
 
 private fun Union.report(messageSink: MessageSink, mode: ValidationMode, instance: KsonValue) {
     val matched = branches.filter { it.passes(mode) }
@@ -64,6 +76,64 @@ private fun Union.reportNoMatch(messageSink: MessageSink, mode: ValidationMode, 
 private fun Not.report(messageSink: MessageSink, mode: ValidationMode, instance: KsonValue) {
     if (mode == ValidationMode.FULL && negated.valid) {
         messageSink.error(instance.location, MessageType.SCHEMA_NOT_VALIDATION_FAILED.create())
+    }
+}
+
+private fun Conditional.report(messageSink: MessageSink, mode: ValidationMode) =
+    outcomeIn(mode)?.report(messageSink, mode)
+
+private fun Properties.report(messageSink: MessageSink, mode: ValidationMode) {
+    declared.forEach { it.report(messageSink, mode) }
+    patterned.forEach { it.report(messageSink, mode) }
+    messageSink.log(rejected)
+    additional.forEach { it.report(messageSink, mode) }
+}
+
+/** Reports what is wrong with the property's value under a heading naming the property */
+private fun AdditionalProperty.report(messageSink: MessageSink, mode: ValidationMode) {
+    if (evaluation.passes(mode)) return
+    val name = property.propName
+    messageSink.error(
+        name.location,
+        MessageType.SCHEMA_ADDITIONAL_PROPERTY_SCHEMA_MISMATCH.create(name.value, evaluation.schema.descriptionWithDefault())
+    )
+    messageSink.log(MessageSink().also { evaluation.report(it, mode) }.loggedMessages())
+}
+
+private fun Items.report(messageSink: MessageSink, mode: ValidationMode) {
+    leading.forEach { it.report(messageSink, mode) }
+    messageSink.log(rejected)
+    additional.forEach { it.report(messageSink, mode) }
+}
+
+private fun Contains.report(messageSink: MessageSink, mode: ValidationMode, instance: KsonValue) {
+    if (mode == ValidationMode.FULL && !valid) {
+        messageSink.error(instance.location, MessageType.SCHEMA_CONTAINS_VALIDATION_FAILED.create())
+    }
+}
+
+private fun PropertyNames.report(messageSink: MessageSink, mode: ValidationMode) =
+    names.forEach { it.report(messageSink, mode) }
+
+private fun Dependencies.report(messageSink: MessageSink, mode: ValidationMode) =
+    dependencies.forEach { it.report(messageSink, mode) }
+
+private fun Dependency.report(messageSink: MessageSink, mode: ValidationMode) {
+    when (this) {
+        is RequiredDependency -> if (mode == ValidationMode.FULL) messageSink.log(failures)
+        is SchemaDependency -> report(messageSink, mode)
+    }
+}
+
+/** Reports what is wrong with the object, each message saying which property makes the dependency apply */
+private fun SchemaDependency.report(messageSink: MessageSink, mode: ValidationMode) {
+    if (evaluation.passes(mode)) return
+    val requiredByName = requiredBy.propName.value
+    MessageSink().also { evaluation.report(it, mode) }.loggedMessages().forEach { message ->
+        messageSink.error(
+            message.location,
+            MessageType.SCHEMA_DEPENDENCIES_SCHEMA_ERROR.create(requiredByName, message.message.toString())
+        )
     }
 }
 
