@@ -7,7 +7,7 @@ import org.kson.schema.isValid
 import org.kson.validation.SourceContext
 import org.kson.validation.ValidationMode
 
-internal class IfValidator(private val ifSchema: JsonSchema, private val thenSchema: JsonSchema?, private val elseSchema: JsonSchema?) :
+internal class IfValidator(internal val ifSchema: JsonSchema, internal val thenSchema: JsonSchema?, internal val elseSchema: JsonSchema?) :
     SchemaApplicator {
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
         branchToApply(ksonValue, sourceContext)?.validate(ksonValue, messageSink, sourceContext)

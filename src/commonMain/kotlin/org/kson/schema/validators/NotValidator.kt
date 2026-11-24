@@ -8,7 +8,7 @@ import org.kson.schema.isValid
 import org.kson.validation.SourceContext
 import org.kson.validation.ValidationMode
 
-internal class NotValidator(private val notSchema: JsonSchema) : SchemaApplicator {
+internal class NotValidator(internal val notSchema: JsonSchema) : SchemaApplicator {
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
         /**
          * Conservative in [ValidationMode.PARTIAL] mode: a half-typed value that partially satisfies [notSchema] may

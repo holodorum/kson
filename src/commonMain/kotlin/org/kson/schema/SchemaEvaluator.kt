@@ -2,8 +2,18 @@ package org.kson.schema
 
 import org.kson.parser.LoggedMessage
 import org.kson.parser.messages.MessageType
+import org.kson.schema.validators.AllOfValidator
+import org.kson.schema.validators.AnyOfValidator
 import org.kson.schema.validators.CompiledKeyword
-import org.kson.schema.validators.SchemaApplicator
+import org.kson.schema.validators.ContainsValidator
+import org.kson.schema.validators.DependenciesValidator
+import org.kson.schema.validators.IfValidator
+import org.kson.schema.validators.ItemsValidator
+import org.kson.schema.validators.NotValidator
+import org.kson.schema.validators.OneOfValidator
+import org.kson.schema.validators.PropertiesValidator
+import org.kson.schema.validators.PropertyNamesValidator
+import org.kson.schema.validators.RefValidator
 import org.kson.schema.validators.SchemaAssertion
 import org.kson.schema.validators.WhenUnfinished
 import org.kson.value.KsonValue
@@ -13,10 +23,11 @@ internal object SchemaEvaluator {
     /** The record of [schema] evaluated against [instance] */
     fun evaluate(schema: JsonSchema, instance: KsonValue): Evaluation = when (schema) {
         is JsonBooleanSchema -> Evaluation(
+            schema,
             instance,
             if (schema.valid) emptyList() else listOf(asserted(FalseSchemaAssertion, instance))
         )
-        is JsonObjectSchema -> Evaluation(instance, steps(schema, instance))
+        is JsonObjectSchema -> Evaluation(schema, instance, steps(schema, instance))
     }
 
     private fun steps(schema: JsonObjectSchema, instance: KsonValue): List<Step> {
@@ -28,7 +39,17 @@ internal object SchemaEvaluator {
 
     private fun step(keyword: CompiledKeyword, instance: KsonValue): Step = when (keyword) {
         is SchemaAssertion -> asserted(keyword, instance)
-        is SchemaApplicator -> Opaque(keyword, instance)
+        is AllOfValidator -> AllOf(keyword.allOf.map { evaluate(it, instance) })
+        is AnyOfValidator -> Union(exclusive = false, keyword.anyOf.map { evaluate(it, instance) })
+        is OneOfValidator -> Union(exclusive = true, keyword.oneOf.map { evaluate(it, instance) })
+        is NotValidator -> Not(evaluate(keyword.notSchema, instance))
+        is IfValidator -> Conditional(
+            evaluate(keyword.ifSchema, instance),
+            keyword.thenSchema?.let { evaluate(it, instance) },
+            keyword.elseSchema?.let { evaluate(it, instance) }
+        )
+        is PropertiesValidator, is ItemsValidator, is ContainsValidator, is PropertyNamesValidator,
+        is DependenciesValidator, is RefValidator -> Opaque(keyword, instance)
     }
 
     private fun asserted(assertion: SchemaAssertion, instance: KsonValue) =

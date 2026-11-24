@@ -17,10 +17,15 @@ class EvaluationTest {
     private fun value(source: String): KsonValue =
         assertNotNull(KsonCore.parseToAst(source.trimIndent()).ksonValue, "should parse: $source")
 
-    private fun evaluate(schemaSource: String, instanceSource: String): Evaluation {
+    /** Evaluates [instanceSource] against [schemaSource], which compiling must find exactly [schemaErrors] in */
+    private fun evaluate(
+        schemaSource: String,
+        instanceSource: String,
+        schemaErrors: List<MessageType> = emptyList()
+    ): Evaluation {
         val messageSink = MessageSink()
         val schema = SchemaParser.parseSchemaRoot(IndexedSchemaDocuments(SchemaDocument(value(schemaSource))), messageSink)
-        assertEquals(emptyList(), messageSink.loggedMessages(), "the schema should compile cleanly")
+        assertEquals(schemaErrors, messageSink.loggedMessages().map { it.message.type }, "errors compiling the schema")
         return SchemaEvaluator.evaluate(assertNotNull(schema), value(instanceSource))
     }
 
@@ -79,5 +84,79 @@ class EvaluationTest {
         )
         assertFalse(contradicted.partialOk)
         assertEquals(listOf(MessageType.SCHEMA_OBJECT_TOO_MANY_PROPERTIES), reported(contradicted, ValidationMode.PARTIAL))
+    }
+
+    @Test
+    fun anAnyOfThatOneBranchPassesRecordsTheOthersToo() {
+        val evaluation = evaluate("anyOf: [{ type: number }, { type: string }, { minimum: 5 }]", "1")
+        val union = assertIs<Union>(evaluation.steps.single())
+
+        assertEquals(listOf(true, false, false), union.branches.map { it.valid })
+        assertEquals(
+            listOf(MessageType.SCHEMA_VALUE_TYPE_MISMATCH, MessageType.SCHEMA_VALUE_TOO_SMALL),
+            union.branches.drop(1).flatMap { it.steps.flatMap(::failuresOf) }
+        )
+        assertTrue(evaluation.valid)
+        assertEquals(emptyList(), reported(evaluation))
+    }
+
+    @Test
+    fun aOneOfThatTwoBranchesPassRecordsBothAndFailsOnlyAFinishedDocument() {
+        val evaluation = evaluate("oneOf: [{ type: number }, { minimum: 0 }, { type: string }]", "1")
+        val union = assertIs<Union>(evaluation.steps.single())
+
+        assertEquals(listOf(true, true, false), union.branches.map { it.valid })
+        assertFalse(evaluation.valid)
+        assertTrue(evaluation.partialOk)
+        assertEquals(listOf(MessageType.SCHEMA_ONE_OF_MULTIPLE_MATCHES), reported(evaluation))
+        assertEquals(emptyList(), reported(evaluation, ValidationMode.PARTIAL))
+    }
+
+    @Test
+    fun aNotRecordsTheSubschemaTheValueMustFail() {
+        val evaluation = evaluate("not: { type: string, maxLength: 1 }", "a")
+        val not = assertIs<Not>(evaluation.steps.single())
+
+        assertTrue(not.negated.valid)
+        assertEquals(listOf(emptyList(), emptyList()), not.negated.steps.map(::failuresOf))
+        assertFalse(evaluation.valid)
+        assertTrue(evaluation.partialOk)
+        assertEquals(listOf(MessageType.SCHEMA_NOT_VALIDATION_FAILED), reported(evaluation))
+        assertEquals(emptyList(), reported(evaluation, ValidationMode.PARTIAL))
+    }
+
+    @Test
+    fun theOutcomeAConditionDoesNotPickIsRecordedButNotReported() {
+        val evaluation = evaluate(
+            """
+                if: { required: [kind] }
+                then: { maxProperties: 1 }
+                else: { minProperties: 3 }
+            """,
+            "{ kind: 1, a: 2 }"
+        )
+        val conditional = assertIs<Conditional>(evaluation.steps.single())
+
+        assertTrue(conditional.condition.valid)
+        assertEquals(listOf(MessageType.SCHEMA_OBJECT_TOO_MANY_PROPERTIES), assertNotNull(conditional.then).steps.flatMap(::failuresOf))
+        assertEquals(listOf(MessageType.SCHEMA_OBJECT_TOO_FEW_PROPERTIES), assertNotNull(conditional.otherwise).steps.flatMap(::failuresOf))
+        assertEquals(listOf(MessageType.SCHEMA_OBJECT_TOO_MANY_PROPERTIES), reported(evaluation))
+    }
+
+    @Test
+    fun anIfThatDoesNotCompileLeavesNoStepAndNeitherOutcomeApplies() {
+        val evaluation = evaluate(
+            $$"""
+                if: { '$ref': '#/missing' }
+                then: false
+                else: false
+                maximum: 0
+            """,
+            "1",
+            schemaErrors = listOf(MessageType.SCHEMA_REF_RESOLUTION_FAILED)
+        )
+
+        assertEquals(listOf(listOf(MessageType.SCHEMA_VALUE_TOO_LARGE)), evaluation.steps.map(::failuresOf))
+        assertEquals(listOf(MessageType.SCHEMA_VALUE_TOO_LARGE), reported(evaluation))
     }
 }
