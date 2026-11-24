@@ -81,7 +81,7 @@ private fun listed(
  * the value of one of its properties, as an error starts where what it is about starts, and otherwise in full, with
  * where it starts where that isn't where [value] starts
  */
-private fun LoggedMessage.inShortAbout(value: KsonValue): String {
+internal fun LoggedMessage.inShortAbout(value: KsonValue): String {
     val start = location.start
     val properties = objectView(value)?.propertyMap?.values.orEmpty()
     val ofProperty = properties.firstOrNull { it.propValue.location.start == start }

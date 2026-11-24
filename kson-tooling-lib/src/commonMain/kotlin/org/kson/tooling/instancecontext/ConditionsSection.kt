@@ -96,7 +96,7 @@ internal class ConditionsSection(
 
     /**
      * The state of an `if` that validation decides while the editor waits for values its guard tests: whether it
-     * [holds], because of which absent keys, and which branch applies, so that its requirements are problems now
+     * [holds], because of which absent keys, and which branch applies
      */
     private fun byValidation(rule: ConditionalRule, holds: Boolean, terms: List<Term>?): String {
         val absent = guardTerms.absentDeciding(terms, holds)
@@ -107,11 +107,7 @@ internal class ConditionsSection(
             else -> "the guard requires it"
         }
         val (arm, branch) = if (holds) "then" to rule.then else "else" to rule.otherwise
-        val outcome = when {
-            branch == null -> "; it has no $arm"
-            holds && branch.resolved.value.requiredKeys().isNotEmpty() -> "; then applies, so its required keys are problems while missing"
-            else -> "; $arm applies"
-        }
+        val outcome = if (branch == null) "; it has no $arm" else "; $arm applies"
         val verdict = if (holds) "holds" else "does not hold"
         return "$verdict now under ${text.validation(rule.owner.schema)}$because$outcome. " +
             "The editor treats then and else as not yet chosen"

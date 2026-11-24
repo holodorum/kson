@@ -15,7 +15,7 @@ import org.kson.value.KsonValue
 internal fun Evaluation.report(messageSink: MessageSink) {
     val failures = MessageSink()
     for (step in steps) {
-        step.report(failures, instance)
+        step.report(failures, this)
         // the wrong type: nothing else can meaningfully be checked
         if (step is Asserted && step.assertion is TypeValidator && !step.valid) break
     }
@@ -27,7 +27,7 @@ internal fun Evaluation.report(messageSink: MessageSink) {
  * that require the same properties of one object, such as a variant and the base it extends, would otherwise each
  * report them.  The error kept is the first that names its schema, or else the first.
  */
-private fun List<LoggedMessage>.withOneErrorPerMissingRequiredList(): List<LoggedMessage> {
+internal fun List<LoggedMessage>.withOneErrorPerMissingRequiredList(): List<LoggedMessage> {
     val kept = mutableListOf<LoggedMessage>()
     val indexOfMissingList = HashMap<LoggedMessage, Int>()
     for (failure in this) {
@@ -46,16 +46,17 @@ private fun List<LoggedMessage>.withOneErrorPerMissingRequiredList(): List<Logge
     return kept
 }
 
-private fun Step.report(messageSink: MessageSink, instance: KsonValue) {
+/** Reports what validation finds wrong with the instance of [evaluation], this step's record, by this step */
+internal fun Step.report(messageSink: MessageSink, evaluation: Evaluation) {
     when (this) {
         is Asserted -> report(messageSink)
         is AllOf -> report(messageSink)
-        is Union -> report(messageSink, instance)
-        is Not -> report(messageSink, instance)
-        is Conditional -> report(messageSink)
+        is Union -> report(messageSink, evaluation.instance)
+        is Not -> report(messageSink, evaluation.instance)
+        is Conditional -> report(messageSink, evaluation)
         is Properties -> report(messageSink)
         is Items -> report(messageSink)
-        is Contains -> report(messageSink, instance)
+        is Contains -> report(messageSink, evaluation.instance)
         is PropertyNames -> report(messageSink)
         is Dependencies -> report(messageSink)
         is Ref -> report(messageSink)
@@ -109,7 +110,11 @@ private fun Not.report(messageSink: MessageSink, instance: KsonValue) {
     }
 }
 
-private fun Conditional.report(messageSink: MessageSink) = appliedOutcome?.report(messageSink)
+/** Reports the outcome that validation applies, or, where the document doesn't decide the `if` yet, [undecidedReport] */
+private fun Conditional.report(messageSink: MessageSink, evaluation: Evaluation) {
+    val undecided = undecidedReport(evaluation)
+    if (undecided != null) messageSink.log(undecided) else appliedOutcome?.report(messageSink)
+}
 
 private fun Properties.report(messageSink: MessageSink) {
     declared.forEach { it.report(messageSink) }

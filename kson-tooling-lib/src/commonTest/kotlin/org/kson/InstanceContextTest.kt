@@ -222,8 +222,8 @@ class InstanceContextTest {
         assertTrue(fails.lines().contains("C1: if schema_pointer=\"/definitions/Node/if\" on instance_pointer=\"/cluster/node\" does not hold now, so else applies."), fails)
         val absent = context(nodeSchema, nodeDocument(""), "/cluster/node")
         assertTrue(absent.lines().contains("C1: if schema_pointer=\"/definitions/Node/if\" on instance_pointer=\"/cluster/node\" holds now under Draft 7 validation, " +
-            "because instance_pointer=\"/cluster/node/enabled\" is absent and an absent key meets \"properties\"; then applies, so its required keys are problems " +
-            "while missing. The editor treats then and else as not yet chosen."), absent)
+            "because instance_pointer=\"/cluster/node/enabled\" is absent and an absent key meets \"properties\"; then applies. " +
+            "The editor treats then and else as not yet chosen."), absent)
         assertTrue(absent.lines().contains("  It holds when instance_pointer=\"/cluster/node/enabled\" is true or absent (now absent)."), absent)
         val unparsed = context("""{"if": {"anyOf": [{"required": ["a"]}, {"required": ["b"]}]}, "then": {"required": ["c"]}}""", "{}", "")
         assertTrue(unparsed.lines().contains("  The guard is shown as written; its conditions are not broken down further."), unparsed)
@@ -342,9 +342,10 @@ class InstanceContextTest {
         val holds = context(nodeSchema, nodeDocument(""), "/cluster/node")
         assertEquals("Applies now: schema_pointer=\"/definitions/Node\", schema_pointer=\"/definitions/Node/then\".", holds.lines()[2])
         assertTrue(holds.lines().contains("C1: if schema_pointer=\"/definitions/Node/if\" on instance_pointer=\"/cluster/node\" holds now under Draft 7 validation, " +
-            "because instance_pointer=\"/cluster/node/enabled\" is absent and an absent key meets \"properties\"; then applies, so its required keys are problems " +
-            "while missing. The editor treats then and else as not yet chosen."), holds)
-        assertEquals(listOf("2 in instance_pointer=\"/cluster/node\":", missing + "enabled\"", missing + "payload\""), section(holds, "Problems"))
+            "because instance_pointer=\"/cluster/node/enabled\" is absent and an absent key meets \"properties\"; then applies. " +
+            "The editor treats then and else as not yet chosen."), holds)
+        // the node's own schema requires `enabled`, so its missing is reported first and alone
+        assertEquals(listOf("1 in instance_pointer=\"/cluster/node\":", missing + "enabled\""), section(holds, "Problems"))
         assertEquals(listOf(
             "Now:",
             "\"enabled\" — absent, required; schema_pointer=\"/definitions/Node/properties/enabled\": {\"type\":\"boolean\"}",
@@ -385,11 +386,11 @@ class InstanceContextTest {
         val requiredOnly = """{"type": "object", "properties": {"flag": {"type": "boolean"}}, "if": {"properties": {"flag": {"const": true}}}, "then": {"required": ["payload"]}}"""
         val vacuous = context(requiredOnly, "{}", "")
         assertTrue(vacuous.lines().contains("C1: if schema_pointer=\"/if\" on instance_pointer=\"\" holds now under Draft 7 validation, because instance_pointer=\"/flag\" " +
-            "is absent and an absent key meets \"properties\"; then applies, so its required keys are problems while missing. The editor treats then and else as not yet chosen."), vacuous)
+            "is absent and an absent key meets \"properties\"; then applies. The editor treats then and else as not yet chosen."), vacuous)
         assertEquals(listOf("Now:", "\"flag\" — absent; schema_pointer=\"/properties/flag\": {\"type\":\"boolean\"}", "\"payload\" — absent, required", "Other keys: allowed."),
             section(vacuous, "Allowed here (JSON insert text)"))
-        assertEquals(listOf("1 in instance_pointer=\"\":", "- error at line 1, column 1 up to line 1, column 3 (instance_pointer=\"\"): \"Missing required properties: payload\""),
-            section(vacuous, "Problems"))
+        assertEquals(listOf("1 in instance_pointer=\"\":", "- error at line 1, column 1 up to line 1, column 3 (instance_pointer=\"\"): " +
+            "\"`flag` is not set, and what is required here depends on it\""), section(vacuous, "Problems"))
         assertEquals(listOf("Now:", "\"flag\" — present; schema_pointer=\"/properties/flag\": {\"type\":\"boolean\"}", "Other keys: allowed.",
             "Under C1 then (the guard does not hold now):", "\"payload\" — required"), section(context(requiredOnly, """{"flag": false}""", ""), "Allowed here (JSON insert text)"))
         val listed = context("""{"type": "object", "properties": {"items": {"type": "array", "items": {"$REF": "#/definitions/G"}}},
