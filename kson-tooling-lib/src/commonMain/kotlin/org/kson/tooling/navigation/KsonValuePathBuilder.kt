@@ -28,7 +28,7 @@ private fun Coordinates.isAtOrAfter(other: Coordinates): Boolean =
 /**
  * Context information about a token at a specific location.
  *
- * @param lastToken The last token that starts at or before the location
+ * @param lastToken The last token, other than a comma, that starts at or before the location
  * @param isInsideToken Whether the location falls within the token's bounds
  */
 private data class TokenContext(
@@ -217,10 +217,13 @@ class KsonValuePathBuilder(
     }
 
     /**
-     * Navigates to the node holding [token]'s start.  A span includes its end, so past a closer
-     * separated from the caret by whitespace that node is the container's last value (`b` in
-     * `{a: b}`); the closer's end is used instead to find the container itself, unless the parser
-     * ignored the closer (an end-dot inside `{}`) and the container carries on.
+     * Navigates to the node that [token] stands for when the caret is inside or past the token.
+     * By default the token stands for the deepest node whose span contains the token's start.
+     *
+     * A closer the caret is past stands for the container it closes.  A span includes its end, so
+     * the closer's start can find the container's last value instead (`b` in `{a: b}`).
+     * The closer's end finds the container itself, unless the parser ignored the closer (an end-dot
+     * inside `{}`) and the container carries on.
      */
     private fun navigateFromToken(
         rootNode: AstNode,
@@ -236,13 +239,14 @@ class KsonValuePathBuilder(
     }
 
     /**
-     * The meaningful tokens that start at or before the location, in document order.
+     * The meaningful tokens that start at or before the location, in document order, without commas.
+     * A comma separates entries and holds nothing to type, so the caret is resolved against the token before it.
      * The EOF token is excluded from consideration.
      */
     private fun meaningfulTokensUpTo(location: Coordinates): List<Token> {
         return document.meaningfulTokens
             .dropLast(1)  // Exclude EOF token
-            .filter { location.isAtOrAfter(it.lexeme.location.start) }
+            .filter { it.tokenType != TokenType.COMMA && location.isAtOrAfter(it.lexeme.location.start) }
     }
 
     /**
@@ -298,7 +302,7 @@ class KsonValuePathBuilder(
      * Finds the nearest COLON at or before [lastToken] in the meaningful token stream.
      * Returns the COLON token if [lastToken] is itself a COLON, or if the token
      * immediately preceding [lastToken] is a COLON (handles the case where the cursor
-     * lands on a COMMA or other delimiter right after an empty value position).
+     * lands on a delimiter right after an empty value position).
      */
     private fun findNearestPrecedingColon(lastToken: Token, meaningfulTokens: List<Token>): Token? {
         if (lastToken.tokenType == TokenType.COLON) return lastToken

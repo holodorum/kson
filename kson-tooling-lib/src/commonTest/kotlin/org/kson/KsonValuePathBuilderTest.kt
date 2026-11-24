@@ -229,6 +229,153 @@ class KsonValuePathBuilderTest {
     }
 
     @Test
+    fun testBuildTreePointerToPosition_afterQuotedValueAndComma_forCompletion() {
+        // a quoted string's span ends before its close quote, so the comma starts outside it; the caret past the
+        // comma is still in `outer`, as it is after an unquoted value
+        assertPathAtCaret(
+            "{\"outer\": {\"a\": \"x\",\n<caret>\n}}",
+            expectedPath = JsonPointer.fromTokens(listOf("outer")),
+            includePropertyKeys = false
+        )
+        assertPathAtCaret(
+            "{\"outer\": {\"a\": 1,\n<caret>\n}}",
+            expectedPath = JsonPointer.fromTokens(listOf("outer")),
+            includePropertyKeys = false
+        )
+    }
+
+    @Test
+    fun testBuildTreePointerToPosition_afterQuotedValueAndComma_forDefinition() {
+        // whitespace past a comma is on the value before it, quoted or not
+        assertPathAtCaret(
+            "{\"outer\": {\"a\": \"x\",\n<caret>\n}}",
+            expectedPath = JsonPointer.fromTokens(listOf("outer", "a"))
+        )
+        assertPathAtCaret(
+            "{\"outer\": {\"a\": 1,\n<caret>\n}}",
+            expectedPath = JsonPointer.fromTokens(listOf("outer", "a"))
+        )
+    }
+
+    @Test
+    fun testBuildTreePointerToPosition_afterQuotedListItemAndComma() {
+        // likewise the caret past `"red",` is still in the list
+        assertPathAtCaret(
+            "{\"tags\": [\"red\",\n<caret>\n]}",
+            expectedPath = JsonPointer.fromTokens(listOf("tags")),
+            includePropertyKeys = false
+        )
+    }
+
+    @Test
+    fun testBuildTreePointerToPosition_rightAfterComma_forCompletion() {
+        // the caret touching the comma's end is past the comma, in `outer`
+        assertPathAtCaret(
+            "{\"outer\": {\"a\": 1,<caret>\n}}",
+            expectedPath = JsonPointer.fromTokens(listOf("outer")),
+            includePropertyKeys = false
+        )
+        assertPathAtCaret(
+            "{\"outer\": {\"a\": \"x\",<caret>\n}}",
+            expectedPath = JsonPointer.fromTokens(listOf("outer")),
+            includePropertyKeys = false
+        )
+    }
+
+    @Test
+    fun testBuildTreePointerToPosition_rightAfterComma_forDefinition() {
+        assertPathAtCaret(
+            "{\"outer\": {\"a\": 1,<caret>\n}}",
+            expectedPath = JsonPointer.fromTokens(listOf("outer", "a"))
+        )
+        assertPathAtCaret(
+            "{\"outer\": {\"a\": \"x\",<caret>\n}}",
+            expectedPath = JsonPointer.fromTokens(listOf("outer", "a"))
+        )
+    }
+
+    @Test
+    fun testBuildTreePointerToPosition_beforeComma_forCompletion() {
+        // the caret touching the value is still on it, as at `a: tr<caret>` without a comma
+        assertPathAtCaret(
+            "{\"outer\": {\"a\": tr<caret>,\n}}",
+            expectedPath = JsonPointer.fromTokens(listOf("outer", "a")),
+            includePropertyKeys = false
+        )
+    }
+
+    @Test
+    fun testBuildTreePointerToPosition_betweenQuotedValueAndComma_forCompletion() {
+        // likewise the caret touching the close quote is on the value, as at `"a": "x"<caret>` without a comma
+        assertPathAtCaret(
+            "{\"outer\": {\"a\": \"x\"<caret>,\n}}",
+            expectedPath = JsonPointer.fromTokens(listOf("outer", "a")),
+            includePropertyKeys = false
+        )
+    }
+
+    @Test
+    fun testBuildTreePointerToPosition_betweenQuotedValueAndComma_forDefinition() {
+        assertPathAtCaret(
+            "{\"outer\": {\"a\": \"x\"<caret>,\n}}",
+            expectedPath = JsonPointer.fromTokens(listOf("outer", "a"))
+        )
+        assertPathAtCaret(
+            "outer:\n  a: 'x'<caret>,\n  b: 1",
+            expectedPath = JsonPointer.fromTokens(listOf("outer", "a"))
+        )
+    }
+
+    @Test
+    fun testBuildTreePointerToPosition_betweenQuotedListItemAndComma() {
+        assertPathAtCaret(
+            "{\"tags\": [\"red\"<caret>, \"blue\"]}",
+            expectedPath = JsonPointer.fromTokens(listOf("tags", "0")),
+            includePropertyKeys = false
+        )
+        assertPathAtCaret(
+            "{\"tags\": [\"red\"<caret>, \"blue\"]}",
+            expectedPath = JsonPointer.fromTokens(listOf("tags", "0"))
+        )
+    }
+
+    @Test
+    fun testBuildTreePointerToPosition_betweenCloserAndComma_forDefinition() {
+        // a caret touching the `}` is on `x`, the unquoted value that ends at the `}`;
+        // whitespace past the `}` is on `outer`
+        assertPathAtCaret(
+            "{\"outer\": {\"x\": 1}<caret>, \"b\": 2}",
+            expectedPath = JsonPointer.fromTokens(listOf("outer", "x"))
+        )
+        assertPathAtCaret(
+            "{\"outer\": {\"x\": 1} <caret>, \"b\": 2}",
+            expectedPath = JsonPointer.fromTokens(listOf("outer"))
+        )
+    }
+
+    @Test
+    fun testBuildTreePointerToPosition_beforeSpacedComma_forDefinition() {
+        // whitespace before a comma is on the value before it, as whitespace past one is
+        assertPathAtCaret(
+            "{\"outer\": {\"a\": 1 <caret>,\n}}",
+            expectedPath = JsonPointer.fromTokens(listOf("outer", "a"))
+        )
+        assertPathAtCaret(
+            "{\"outer\": {\"a\": \"x\" <caret>,\n}}",
+            expectedPath = JsonPointer.fromTokens(listOf("outer", "a"))
+        )
+    }
+
+    @Test
+    fun testBuildTreePointerToPosition_afterValueSpacedFromItsComma() {
+        assertPathAtCaret(
+            "{\"outer\": {\"a\": 1 ,\n<caret>\n}}",
+            expectedPath = JsonPointer.fromTokens(listOf("outer")),
+            includePropertyKeys = false
+        )
+    }
+
+    @Test
     fun testBuildTreePointerToPosition_betweenValueAndCloser_forCompletion() {
         // the caret is at the `}`, not past it, so it is still on `act`
         assertPathAtCaret(
