@@ -4,6 +4,9 @@ import org.kson.parser.NumberParser.ParsedNumber
 import org.kson.value.*
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class KsonValueTest {
@@ -189,4 +192,48 @@ class KsonValueTest {
         // Test regex pattern - important for schema validation
         assertEquals("\\d+\\.\\d+", (properties["regexPattern"] as KsonString).value)
     }
-} 
+
+    /**
+     * Documents with unclosed objects or lists, each paired with a valid document of the value read from it
+     */
+    private val unclosedToClosed = listOf(
+        "{" to "{}",
+        "[" to "[]",
+        "<" to "[]",
+        """{"a": 1,""" to """{"a": 1}""",
+        "{a: 1," to "{a: 1}",
+        "[1, 2" to "[1, 2]",
+        "< - 1 - 2" to "[1, 2]",
+        """{"a": {"b": {"c": 1,""" to """{"a": {"b": {"c": 1}}}""",
+        "[[[1," to "[[[1]]]",
+        "< - < - < - 1" to "[[[1]]]",
+        """{"a": [{"b": 1,""" to """{"a": [{"b": 1}]}""",
+        "a: [{b: [1, 2" to "a: [{b: [1, 2]}]",
+        """{"shape": {"kind": "circle", "radius": "notnumber"}, "other": [1,""" to
+                """{"shape": {"kind": "circle", "radius": "notnumber"}, "other": [1]}""",
+        "- \\{a: 1" to "- {a: 1}",
+        "[\\{a: 1" to "[{a: 1}]",
+        "{k: \\{a: 1" to "{k: {a: 1}}",
+        "{a: < - 1}" to "{a: [1]}",
+        "[< - 1, 2]" to "[[1], 2]"
+    )
+
+    @Test
+    fun testUnclosedObjectsAndListsReadAsWhatTheyHeldWhenToleratingErrors() {
+        for ((unclosed, closed) in unclosedToClosed) {
+            val closedValue = assertNotNull(KsonCore.parseToAst(closed).ksonValue, closed)
+            val tolerantAst = KsonCore.parseToAst(unclosed, CoreCompileConfig(ignoreErrors = true)).ast
+            assertEquals(closedValue, tolerantAst.toKsonValueOrNull(), unclosed)
+        }
+    }
+
+    @Test
+    fun testUnclosedObjectsAndListsHaveNoStrictValue() {
+        for ((unclosed, _) in unclosedToClosed) {
+            assertNull(KsonCore.parseToAst(unclosed).ksonValue, unclosed)
+            val tolerantParse = KsonCore.parseToAst(unclosed, CoreCompileConfig(ignoreErrors = true))
+            assertNull(tolerantParse.ksonValue, unclosed)
+            assertFailsWith<UnsupportedOperationException>(unclosed) { tolerantParse.ast.toKsonValue() }
+        }
+    }
+}

@@ -1,5 +1,6 @@
 package org.kson
 
+import org.kson.parser.Location
 import org.kson.parser.messages.MessageType.*
 import kotlin.test.Test
 
@@ -43,6 +44,42 @@ class KsonCoreTestObjectError : KsonCoreTestError {
     fun testUnclosedObjectError() {
         assertParserRejectsSource("{", listOf(OBJECT_NO_CLOSE))
         assertParserRejectsSource("{ key: value   ", listOf(OBJECT_NO_CLOSE))
+    }
+
+    @Test
+    fun testEachUnclosedObjectIsReportedFromItsBraceToTheEnd() {
+        assertParserRejectsSourceWithLocation(
+            """{"a": {"b": {"c": 1,""",
+            listOf(OBJECT_NO_CLOSE, OBJECT_NO_CLOSE, OBJECT_NO_CLOSE),
+            listOf(
+                Location.create(0, 0, 0, 20, 0, 20),
+                Location.create(0, 6, 0, 20, 6, 20),
+                Location.create(0, 12, 0, 20, 12, 20)
+            )
+        )
+        assertParserRejectsSourceWithLocation(
+            """{"a": [{"b": 1,""",
+            listOf(OBJECT_NO_CLOSE, LIST_NO_CLOSE, OBJECT_NO_CLOSE),
+            listOf(
+                Location.create(0, 0, 0, 15, 0, 15),
+                Location.create(0, 6, 0, 15, 6, 15),
+                Location.create(0, 7, 0, 15, 7, 15)
+            )
+        )
+        assertParserRejectsSourceWithLocation(
+            """{"shape": {"kind": "circle", "radius": "notnumber"}, "other": [1,""",
+            listOf(OBJECT_NO_CLOSE, LIST_NO_CLOSE),
+            listOf(Location.create(0, 0, 0, 65, 0, 65), Location.create(0, 62, 0, 65, 62, 65))
+        )
+        assertParserRejectsSourceWithLocation(
+            "{k: \\{a: 1",
+            listOf(OBJECT_NO_CLOSE, ILLEGAL_CHARACTERS, OBJECT_NO_CLOSE),
+            listOf(
+                Location.create(0, 0, 0, 10, 0, 10),
+                Location.create(0, 4, 0, 5, 4, 5),
+                Location.create(0, 5, 0, 10, 5, 10)
+            )
+        )
     }
 
     @Test

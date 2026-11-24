@@ -4,11 +4,13 @@ import org.kson.KsonCoreTest.CompileSettings
 import org.kson.parser.Location
 import org.kson.parser.messages.MessageType.*
 import org.kson.schema.JsonBooleanSchema
+import org.kson.value.toKsonValueOrNull
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
  * Tests for general/mixed Kson values that don't fit neatly into the other [KsonCoreTestError] tests
@@ -168,6 +170,34 @@ class KsonCoreTestGeneralError: KsonCoreTestError {
             result.ksonValue,
             "ksonValue should return null when the AST contains deep error nodes"
         )
+    }
+
+    /**
+     * A document being typed ends inside every object and list it has open, so each of its prefixes must parse
+     * without a fatal error and report each of its problems once, and converting it error-tolerantly must not throw
+     */
+    @Test
+    fun testEveryPrefixOfADocumentParses() {
+        val document = """
+            name: test # trailing
+            list:
+              - a
+              - b: 1
+                c: [1, \2, {d: 3}]
+              - < - x - \{y: z} >
+            nested: { k: 'v', l: [true, null] }
+            embed: %sql
+              select 1
+              %%
+        """.trimIndent()
+
+        for (end in 1..document.length) {
+            val prefix = document.substring(0, end)
+            val messages = KsonCore.parseToAst(prefix).messages.map { it.message.type to it.location }
+            assertTrue(messages.none { it.first == FATAL_PARSE_ERROR }, "fatal parse of:\n$prefix")
+            assertEquals(messages.distinct(), messages, "repeated messages for:\n$prefix")
+            KsonCore.parseToAst(prefix, CoreCompileConfig(ignoreErrors = true)).ast.toKsonValueOrNull()
+        }
     }
 
     @Test

@@ -95,7 +95,8 @@ internal data class NewKeySite(val objectPointer: TreePointer<AstNode>, val repl
  * Using the AST directly (rather than [org.kson.value.KsonValue]) means path
  * building works even on broken documents — error nodes in the AST are treated
  * as leaves that navigation passes through, while the surrounding tree structure
- * remains intact.
+ * remains intact, and navigation continues into what an unclosed object or list
+ * read.
  *
  * The builder handles several cursor-position scenarios:
  * - **Position after colon**: adds the property name to target the value being entered

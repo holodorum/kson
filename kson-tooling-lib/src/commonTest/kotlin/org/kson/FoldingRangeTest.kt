@@ -1,6 +1,7 @@
 package org.kson
 
 import org.kson.tooling.KsonTooling
+import org.kson.tooling.StructuralRange
 import org.kson.tooling.StructuralRangeKind
 import kotlin.test.*
 
@@ -361,5 +362,39 @@ class FoldingRangeTest {
 
         // No ARRAY fold at line 2 — the PROPERTY fold for list: handles the list
         assertTrue(ranges.none { it.kind == StructuralRangeKind.ARRAY })
+    }
+
+    @Test
+    fun testFoldsInsideUnclosedObjectsAndLists() {
+        val unclosedPropertyValue = """
+            key: [
+              {
+                a: 1
+              },
+              2
+        """.trimIndent()
+        assertEquals(
+            listOf(
+                StructuralRange(0, 4, StructuralRangeKind.OBJECT),
+                StructuralRange(0, 4, StructuralRangeKind.PROPERTY),
+                StructuralRange(1, 3, StructuralRangeKind.OBJECT)
+            ),
+            KsonTooling.getStructuralRanges(KsonTooling.parse(unclosedPropertyValue))
+        )
+
+        val unclosedRoot = """
+            {
+              a: [
+                1
+              ],
+              b: 2
+        """.trimIndent()
+        assertEquals(
+            listOf(
+                StructuralRange(0, 4, StructuralRangeKind.OBJECT),
+                StructuralRange(1, 3, StructuralRangeKind.PROPERTY)
+            ),
+            KsonTooling.getStructuralRanges(KsonTooling.parse(unclosedRoot))
+        )
     }
 }
