@@ -397,22 +397,46 @@ class SchemaInfoLocationTest {
     }
 
     @Test
+    fun testGetSchemaInfoAtLocation_insideAnUnclosedObject() {
+        val schema = """
+            {
+              "type": "object",
+              "properties": {
+                "shape": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {"type": "string", "description": "The kind of shape"}
+                  }
+                }
+              }
+            }
+        """.trimIndent()
+
+        val hoverInfo = getInfoAtCaret(schema, """{"shape": {"ki<caret>nd": "circle",""")
+
+        assertEquals("The kind of shape\n\n*Type:* `string`\n\n", hoverInfo)
+    }
+
+    @Test
     fun testGetSchemaInfoAtLocation_invalidDocument() {
         val schema = """
             {
-              "type": "object"
+              "type": "object",
+              "properties": {
+                "invalid": {"type": "string", "description": "A key being typed"}
+              }
             }
         """.trimIndent()
 
         // Error-tolerant parsing + AST-based navigation means we can still
-        // navigate broken documents. The cursor is inside the root object,
-        // so schema info for the object type is returned.
+        // navigate broken documents, into an unclosed object too.  The cursor
+        // is on `invalid`, which that root object reads as a key, as
+        // `{invalid kson}` does.
         val hoverInfo = getInfoAtCaret(schema, """
             {inva<caret>lid kson
         """.trimIndent())
 
-        assertNotNull(hoverInfo)
-        assertTrue(hoverInfo.contains("object"))
+        assertEquals("A key being typed\n\n*Type:* `string`\n\n", hoverInfo)
     }
 
     @Test

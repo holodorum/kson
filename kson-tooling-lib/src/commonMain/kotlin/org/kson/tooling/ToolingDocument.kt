@@ -52,7 +52,8 @@ class ToolingDocument internal constructor(val content: String, internal val sou
      *
      * Unlike [ksonValue], this is available even when the AST contains error nodes
      * (e.g. a missing value after a colon), enabling navigation of broken documents
-     * where error nodes are treated as leaves.
+     * where error nodes are treated as leaves, except that an unclosed object or
+     * list keeps what it read.
      */
     internal val rootAstNode: AstNode? get() = (parseResult.ast as? KsonRootImpl)?.rootNode
 
@@ -61,8 +62,9 @@ class ToolingDocument internal constructor(val content: String, internal val sou
      *
      * Falls back to [ksonValue] when available (no errors), otherwise builds a
      * partial tree from the AST by silently dropping properties/elements that
-     * contain parse errors. Schemas are read through this, so a localized parse
-     * error in a schema doesn't disable the tooling it drives.
+     * contain parse errors, but keeping what an unclosed object or list read.
+     * Schemas are read through this, so a localized parse error in a schema
+     * doesn't disable the tooling it drives.
      */
     internal val partialKsonValue: KsonValue? by lazy {
         ksonValue ?: rootAstNode?.toKsonValueOrNull()

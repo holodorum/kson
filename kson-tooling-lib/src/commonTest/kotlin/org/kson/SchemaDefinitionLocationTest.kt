@@ -259,15 +259,41 @@ class SchemaDefinitionLocationTest {
     }
 
     @Test
-    fun testGetSchemaLocationAtLocation_invalidDocument() {
-        // Error-tolerant parsing + AST-based navigation means we can still
-        // navigate broken documents. The cursor is inside the root object,
-        // so the schema location for the root object type is returned.
+    fun testGetSchemaLocationAtLocation_insideAnUnclosedObject() {
         assertDefinitionLocation(
             schemaWithCaret = """
-                <caret>{
-                  "type": "object"
-                }<caret>
+                {
+                  "type": "object",
+                  "properties": {
+                    "shape": {
+                      "type": "object",
+                      "properties": {
+                        "kind": <caret>{"type": "string"}<caret>
+                      }
+                    }
+                  }
+                }
+            """.trimIndent(),
+            documentWithCaret = """
+                {"shape": {"ki<caret>nd": "circle",
+            """.trimIndent()
+        )
+    }
+
+    @Test
+    fun testGetSchemaLocationAtLocation_invalidDocument() {
+        // Error-tolerant parsing + AST-based navigation means we can still
+        // navigate broken documents, into an unclosed object too.  The cursor
+        // is on `invalid`, which that root object reads as a key, as
+        // `{invalid kson}` does.
+        assertDefinitionLocation(
+            schemaWithCaret = """
+                {
+                  "type": "object",
+                  "properties": {
+                    "invalid": <caret>{"type": "string"}<caret>
+                  }
+                }
             """.trimIndent(),
             documentWithCaret = """
                 {inva<caret>lid kson

@@ -156,17 +156,22 @@ sealed class AstNodeImpl(override val sourceTokens: List<Token>) : AstNode {
 open class AstNodeError(sourceTokens: List<Token>) : AstNode, AstNodeImpl(sourceTokens) {
     override fun toSourceInternal(indent: Indent, nextNode: AstNode?, compileTarget: CompileTarget): String {
         return when (compileTarget) {
-            is Kson, is Yaml -> {
-                val writtenTokens = sourceTokens.dropLastWhile { it.tokenType == WHITESPACE }
-                val invalidSource = writtenTokens.joinToString("") { it.lexeme.text }
-                val writtenSource = invalidSource.split("\n")
-                    .joinToString("\n") { line ->
-                        indent.firstLineIndent() + line
-                    }
-                if (writtenTokens.lastOrNull()?.tokenType == COMMENT) "$writtenSource\n" else writtenSource
-            }
+            is Kson, is Yaml -> sourceAsParsed(sourceTokens, indent)
         }
     }
+}
+
+/**
+ * The source of [sourceTokens] as it was parsed, without the whitespace after it, each line starting at [indent]
+ */
+private fun sourceAsParsed(sourceTokens: List<Token>, indent: Indent): String {
+    val writtenTokens = sourceTokens.dropLastWhile { it.tokenType == WHITESPACE }
+    val parsedSource = writtenTokens.joinToString("") { it.lexeme.text }
+    val writtenSource = parsedSource.split("\n")
+        .joinToString("\n") { line ->
+            indent.firstLineIndent() + line
+        }
+    return if (writtenTokens.lastOrNull()?.tokenType == COMMENT) "$writtenSource\n" else writtenSource
 }
 
 /**
@@ -174,7 +179,13 @@ open class AstNodeError(sourceTokens: List<Token>) : AstNode, AstNodeImpl(source
  * the grammar documented on [Parser]
  */
 interface KsonValueNode : AstNode
-class KsonValueNodeError(sourceTokens: List<Token>) : KsonValueNode, AstNodeError(sourceTokens)
+
+/**
+ * A value in error.  An unclosed object or list keeps the object or list it read as its [partialValue], for readers
+ * that tolerate errors; like any error, it is written as the source it was parsed from.
+ */
+class KsonValueNodeError(sourceTokens: List<Token>, val partialValue: KsonValueNode? = null) :
+    KsonValueNode, AstNodeError(sourceTokens)
 abstract class KsonValueNodeImpl(sourceTokens: List<Token>) : KsonValueNode, AstNodeImpl(sourceTokens)
 
 /**
@@ -403,13 +414,18 @@ class ObjectNode(
 
             if (needsSpace) "$result " else result
         }
-        return if (needsEndDot(nextNode)) {
-            // If the last property ends in a number we need to add whitespace before the '.' to prevent it becoming part
-            // of that number
-            val lastProperty = properties.last()
-            val needsSpace = lastProperty !is ObjectPropertyNodeImpl || lastProperty.value is NumberNode
-            outputObject + if (needsSpace) " ." else "."
-        } else outputObject
+        return if (needsEndDot(nextNode)) outputObject + compactEndDot() else outputObject
+    }
+
+    /**
+     * The end-dot [FormattingStyle.COMPACT] writes after this object.  It is spaced off from a last property that
+     * may end in a number, as one written as parsed may, so that the '.' does not become part of that number
+     */
+    private fun compactEndDot(): String {
+        val lastProperty = properties.last()
+        val mayEndInANumber = lastProperty !is ObjectPropertyNodeImpl || lastProperty.isWrittenAsParsed ||
+                lastProperty.value is NumberNode
+        return if (mayEndInANumber) " ." else "."
     }
 
     private fun formatUndelimitedObject(indent: Indent, nextNode: AstNode?, compileTarget: CompileTarget): String {
@@ -449,11 +465,26 @@ class ObjectPropertyNodeError(sourceTokens: List<Token>) : ObjectPropertyNode, A
 class ObjectPropertyNodeImpl(
     val key: ObjectKeyNode,
     val value: KsonValueNode,
-    override val comments: List<String>,
+    comments: List<String>,
     sourceTokens: List<Token>
 ) :
     ObjectPropertyNode, AstNodeImpl(sourceTokens), Documented {
+    /**
+     * True when this property is written as parsed, as an [ObjectPropertyNodeError] is: when its value is in error.
+     * Laid out as a property instead, it would write a comment that trails its value's opening delimiter twice.
+     */
+    internal val isWrittenAsParsed: Boolean = value is KsonValueNodeError
+
+    /**
+     * A property written as parsed writes no comments of its own: those inside its source are written with it, and
+     * those before it are lost
+     */
+    override val comments: List<String> = if (isWrittenAsParsed) emptyList() else comments
+
     override fun toSourceInternal(indent: Indent, nextNode: AstNode?, compileTarget: CompileTarget): String {
+        if (isWrittenAsParsed) {
+            return sourceAsParsed(sourceTokens, indent)
+        }
         return when (compileTarget) {
             is Kson -> {
                 when (compileTarget.formatConfig.formattingStyle) {

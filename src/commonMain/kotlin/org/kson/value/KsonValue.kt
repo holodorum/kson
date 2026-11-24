@@ -224,10 +224,10 @@ fun AstNode.toKsonValue(): KsonValue = toKsonValueInternal(skipErrors = false)
 /**
  * Error-tolerant AST → [KsonValue] conversion.
  *
- * Returns null when this node is itself an error (or otherwise unconvertible).
- * For containers, silently drops child properties/elements that contain errors —
- * preserving successfully-parsed siblings.  Used by callers that need visibility
- * into partial documents.
+ * Returns null when this node is itself an error (or otherwise unconvertible), except for an
+ * unclosed object or list, which converts to what it read (see [KsonValueNodeError.partialValue]).
+ * For containers, silently drops child properties/elements that contain errors — preserving
+ * successfully-parsed siblings.  Used by callers that need visibility into partial documents.
  */
 fun AstNode.toKsonValueOrNull(): KsonValue? = toKsonValueInternal(skipErrors = true)
 
@@ -238,9 +238,7 @@ private fun AstNode.toKsonValueInternal(skipErrors: Boolean): KsonValue? {
             ShouldNotHappenException("Cannot create ${KsonValue::class.simpleName} Node from a ${this::class.simpleName}")
         }
     return when (node) {
-        is AstNodeError -> failConversion(skipErrors) {
-            UnsupportedOperationException("Cannot create Valid Ast Node from ${node::class.simpleName}")
-        }
+        is AstNodeError -> node.toPartialKsonValue(skipErrors)
         is KsonRootImpl -> node.rootNode.toKsonValueInternal(skipErrors)
         is ObjectNode -> node.toKsonObjectValue(skipErrors)
         is ListNode -> node.toKsonListValue(skipErrors)
@@ -256,6 +254,16 @@ private fun AstNode.toKsonValueInternal(skipErrors: Boolean): KsonValue? {
         }
     }
 }
+
+/**
+ * An unclosed object or list converts to what it read (see [KsonValueNodeError.partialValue]) when [skipErrors] is
+ * set.  Any other error has no value, and neither does any error when [skipErrors] is not set—see [failConversion]
+ */
+private fun AstNodeError.toPartialKsonValue(skipErrors: Boolean): KsonValue? =
+    (this as? KsonValueNodeError)?.partialValue?.takeIf { skipErrors }?.toKsonValueInternal(skipErrors)
+        ?: failConversion(skipErrors) {
+            UnsupportedOperationException("Cannot create Valid Ast Node from ${this::class.simpleName}")
+        }
 
 /**
  * Converts an [ObjectNode] to a [KsonObject].  Each error-bearing property is dropped when

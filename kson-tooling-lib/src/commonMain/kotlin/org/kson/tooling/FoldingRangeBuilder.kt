@@ -33,12 +33,13 @@ internal object FoldingRangeBuilder {
             }
             is ObjectPropertyNodeImpl -> {
                 addMultiLineRange(node, StructuralRangeKind.PROPERTY, ranges)
-                if (node.value is ListNode) {
-                    for (element in (node.value as ListNode).elements) {
+                val value = (node.value as? KsonValueNodeError)?.partialValue ?: node.value
+                if (value is ListNode) {
+                    for (element in value.elements) {
                         collectFromAst(element, ranges)
                     }
                 } else {
-                    collectFromAst(node.value, ranges)
+                    collectFromAst(value, ranges)
                 }
             }
             is ListNode -> {
@@ -53,6 +54,7 @@ internal object FoldingRangeBuilder {
             is EmbedBlockNode -> {
                 addMultiLineRange(node, StructuralRangeKind.EMBED, ranges)
             }
+            is KsonValueNodeError -> node.partialValue?.let { collectFromAst(it, ranges) }
             else -> {}
         }
     }

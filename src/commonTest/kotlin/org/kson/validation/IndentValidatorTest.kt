@@ -290,6 +290,19 @@ class IndentValidatorTest {
     }
 
     @Test
+    fun testUnclosedValueMustBeNestedUnderItsKey() {
+        val result = KsonCore.parseToAst("""
+            key:
+            [1, 2
+        """.trimIndent())
+
+        assertEquals(
+            listOf(LIST_NO_CLOSE, PLAIN_OBJECT_PROPERTY_NESTING_ISSUE),
+            result.messages.map { it.message.type }
+        )
+    }
+
+    @Test
     fun testSinglePropertyObject() {
         val source = """
             single: value

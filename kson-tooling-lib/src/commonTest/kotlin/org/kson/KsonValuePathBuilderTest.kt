@@ -480,6 +480,13 @@ class KsonValuePathBuilderTest {
     }
 
     @Test
+    fun testBuildTreePointerToPosition_insideUnclosedLists() {
+        assertPathAtCaret("""{"a": [1, <caret>2""", expectedPath = JsonPointer("/a/1"))
+        assertPathAtCaret("{a: < - 1 - <caret>2", expectedPath = JsonPointer("/a/1"))
+        assertPathAtCaret("""{"a": {"b": [{"c": <caret>1,""", expectedPath = JsonPointer("/a/b/0/c"))
+    }
+
+    @Test
     fun testBuildTreePointerToPosition_classic_onPropertyKey_forCompletion() {
         // When cursor is on property key, for completion, path should drop last element (go to parent)
         assertPathAtCaret(

@@ -184,6 +184,28 @@ class AstNodeWalkerTest {
     }
 
     @Test
+    fun testUnclosedObjectHasTheChildrenItRead() {
+        val node = parseAst("""{"a": 1, "b": [true,""")
+        assertIs<KsonValueNodeError>(node)
+        val children = walker.getChildren(node)
+        assertIs<NodeChildren.Object<AstNode>>(children)
+        assertEquals(listOf("a", "b"), children.properties.map { it.name })
+        assertIs<NumberNode>(children.properties[0].value)
+        val listChildren = walker.getChildren(children.properties[1].value)
+        assertIs<NodeChildren.Array<AstNode>>(listChildren)
+        assertIs<TrueNode>(listChildren.elements.single())
+    }
+
+    @Test
+    fun testUnclosedListKeepsItsIndices() {
+        val node = parseAst("""{"a": [1, 2""")
+        assertNotNull(node)
+        val second = walker.navigate(node, TreePointer(JsonPointer("/a/1")))
+        assertIs<NumberNode>(second)
+        assertEquals("2", second.sourceTokens.single().lexeme.text)
+    }
+
+    @Test
     fun testCompletelyUnparseableDocumentReturnsNull() {
         // Some inputs produce KsonRootError — parseAst returns null
         val node = parseAst("")

@@ -1837,6 +1837,29 @@ class SchemaCompletionLocationTest {
     }
 
     @Test
+    fun testPropertyCompletionsInsideAnUnclosedObject() {
+        val schema = """
+            {
+              "type": "object",
+              "properties": {
+                "shape": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {"type": "string"},
+                    "radius": {"type": "number"},
+                    "corners": {"type": "array"}
+                  }
+                }
+              }
+            }
+        """.trimIndent()
+
+        assertCompletionLabels(schema, """{"shape": {<caret>""", setOf("kind", "radius", "corners"))
+        assertCompletionLabels(schema, "{\"shape\": {\"kind\": \"circle\"\n  <caret>", setOf("radius", "corners"))
+        assertCompletionLabels(schema, "shape: {\n  kind: circle\n  <caret>", setOf("radius", "corners"))
+    }
+
+    @Test
     fun testCompletionsExcludeAlreadyFilledPropertiesInArrayItems() {
         // Test that properties already filled in array items are excluded from completions
         val schema = """

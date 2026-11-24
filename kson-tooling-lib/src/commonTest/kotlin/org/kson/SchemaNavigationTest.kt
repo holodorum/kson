@@ -470,6 +470,8 @@ class SchemaNavigationTest {
 
         assertEquals(listOf("object"), typeAt("'0': {}"))
         assertEquals(listOf("string"), typeAt("[{}]"))
+        assertEquals(listOf("object"), typeAt("{'0': {}"), "an unclosed object is still an object")
+        assertEquals(listOf("string"), typeAt("[{}"), "an unclosed list is still a list")
         assertEquals(listOf("string"), typeAt(null), "without the document, a number is taken as an index")
     }
 

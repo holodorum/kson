@@ -8,6 +8,8 @@ import org.kson.parser.behavior.StringQuote
 import org.kson.parser.behavior.embedblock.EmbedObjectKeys
 import org.kson.parser.messages.CoreParseMessage
 import org.kson.parser.messages.Message
+import org.kson.parser.messages.MessageType.LIST_NO_CLOSE
+import org.kson.parser.messages.MessageType.OBJECT_NO_CLOSE
 import org.kson.stdlibx.exceptions.ShouldNotHappenException
 import org.kson.stdlibx.exceptions.FatalParseException
 
@@ -261,10 +263,8 @@ class KsonBuilder(private val tokens: List<Token>, private val ignoreErrors: Boo
                          */
                         val valueChild = childMarkers.lastOrNull()
                             ?: throw FatalParseException("list element markers should mark a value")
-                        val listElementValue: KsonValueNode =
-                            unsafeAstCreate(valueChild) { KsonValueNodeError(it) }
                         ListElementNodeImpl(
-                            listElementValue,
+                            valueNode(valueChild),
                             comments,
                             marker.getSourceTokens())
                     }
@@ -295,7 +295,9 @@ class KsonBuilder(private val tokens: List<Token>, private val ignoreErrors: Boo
                          * first child (it may itself be an error, e.g. for reserved word
                          * keys).  Error-recovery markers (e.g. from illegal characters
                          * consumed by delimitedValue) may appear as additional children
-                         * between keyword and value — skip them to find the value.
+                         * between keyword and value — skip them to find the value.  An
+                         * unclosed object or list is an error that still holds a value (see
+                         * [valueNode]).
                          */
                         val keywordMark = childMarkers.getOrNull(0)
                             ?: throw ShouldNotHappenException("should have a keyword marker")
@@ -303,24 +305,19 @@ class KsonBuilder(private val tokens: List<Token>, private val ignoreErrors: Boo
                             ObjectKeyNodeError(it)
                         }
                         val remainingChildren = childMarkers.drop(1)
-                        val valueCandidates = remainingChildren.filter { it.element != ERROR }
+                        val valueCandidates = remainingChildren.filter {
+                            it.element != ERROR || unclosedContainer(it) != null
+                        }
                         if (valueCandidates.size > 1) {
                             throw FatalParseException("unless object property parsing has changed significantly")
                         }
                         val valueMark = valueCandidates.firstOrNull()
-                        val ksonValueNode: KsonValueNode = if (valueMark == null) {
-                            KsonValueNodeError(marker.getSourceTokens())
-                        } else {
-                            unsafeAstCreate(valueMark) {
-                                KsonValueNodeError(it)
-                            }
-                        }
-                        if (keyNode is ObjectKeyNodeError || ksonValueNode is KsonValueNodeError) {
+                        if (keyNode is ObjectKeyNodeError || valueMark == null) {
                             ObjectPropertyNodeError(marker.getSourceTokens())
                         } else {
                             ObjectPropertyNodeImpl(
                                 keyNode,
-                                ksonValueNode,
+                                valueNode(valueMark),
                                 comments,
                                 marker.getSourceTokens()
                             )
@@ -342,15 +339,9 @@ class KsonBuilder(private val tokens: List<Token>, private val ignoreErrors: Boo
                             throw ShouldNotHappenException("Token list must end in EOF")
                         }
 
-                        val rootNode = unsafeAstCreate<KsonValueNode>(childMarkers[0]) {
-                            KsonValueNodeError(it)
-                        }
+                        val rootNode = valueNode(childMarkers[0])
 
-                        val erroneousTrailingContent = childMarkers.drop(1).map {
-                            unsafeAstCreate<KsonValueNode>(it) {
-                                KsonValueNodeError(it)
-                            }
-                        }
+                        val erroneousTrailingContent = childMarkers.drop(1).map { valueNode(it) }
 
                         KsonRootImpl(rootNode,
                             erroneousTrailingContent,
@@ -416,6 +407,28 @@ class KsonBuilder(private val tokens: List<Token>, private val ignoreErrors: Boo
             val keyString = (prop.key as? ObjectKeyNodeImpl)?.key as? StringNodeImpl
             keyString?.rawStringContent == embedKey.key && prop.value is StringNodeImpl
         }?.value as? StringNodeImpl
+    }
+
+    /**
+     * The [KsonValueNode] that [marker] marks.  An unclosed object or list is a [KsonValueNodeError] that keeps the
+     * object or list it read as its [KsonValueNodeError.partialValue]
+     */
+    private fun valueNode(marker: KsonMarker): KsonValueNode {
+        val container = unclosedContainer(marker)
+            ?: return unsafeAstCreate(marker) { KsonValueNodeError(it) }
+        return KsonValueNodeError(
+            marker.getSourceTokens(),
+            unsafeAstCreate<KsonValueNode>(container) { KsonValueNodeError(it) }
+        )
+    }
+
+    /**
+     * The object or list inside [marker] when [marker] is the error [Parser] reports for an unclosed object or list,
+     * or null for any other marker
+     */
+    private fun unclosedContainer(marker: KsonMarker): KsonMarker? {
+        val errorType = marker.markedError?.type
+        return if (errorType == OBJECT_NO_CLOSE || errorType == LIST_NO_CLOSE) marker.childMarkers.single() else null
     }
 
     /**

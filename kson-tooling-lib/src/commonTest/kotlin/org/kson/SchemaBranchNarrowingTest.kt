@@ -317,7 +317,7 @@ class SchemaBranchNarrowingTest : SchemaCompletionTest {
               - type: number
         """.trimIndent()
 
-        val validSchemas = getValidSchemasForDocument(schema, "{ invalid json")
+        val validSchemas = getValidSchemasForDocument(schema, ": invalid json")
 
         assertEquals(3, validSchemas.size, "Should return parent + all branches when document doesn't parse")
     }

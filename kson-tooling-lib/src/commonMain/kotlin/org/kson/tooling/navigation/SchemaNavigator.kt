@@ -1,7 +1,6 @@
 package org.kson.tooling.navigation
 
 import org.kson.ast.AstNode
-import org.kson.ast.ObjectNode
 import org.kson.parser.Location
 import org.kson.schema.ResolvedRef
 import org.kson.schema.SchemaIdLookup
@@ -14,6 +13,7 @@ import org.kson.value.KsonObject
 import org.kson.value.KsonValue
 import org.kson.value.toKsonValueOrNull
 import org.kson.walker.AstNodeWalker
+import org.kson.walker.NodeChildren
 import org.kson.walker.TreePointer
 import org.kson.walker.nodesAlong
 
@@ -157,12 +157,15 @@ internal class SchemaNavigator(
     }
 
     /**
-     * The list index [token] stands for, or null where it names a property.  In an object [container], a token names
-     * a property even when it is a number.  Anywhere else a number is an index, including where the document has no
-     * node to read the token in, as past what it holds.
+     * The list index [token] stands for, or null where it names a property.  In an object [container], as
+     * [AstNodeWalker] reads one, a token names a property even when it is a number, so also in an unclosed object.
+     * Anywhere else a number is an index, including where the document has no node to read the token in, as past
+     * what it holds.
      */
-    private fun arrayIndex(token: String, container: AstNode?): Int? =
-        if (container is ObjectNode) null else token.toIntOrNull()
+    private fun arrayIndex(token: String, container: AstNode?): Int? {
+        val inObject = container != null && AstNodeWalker.getChildren(container) is NodeChildren.Object
+        return if (inObject) null else token.toIntOrNull()
+    }
 
     /**
      * Structural step by one pointer token.  Looks at properties / patternProperties /
