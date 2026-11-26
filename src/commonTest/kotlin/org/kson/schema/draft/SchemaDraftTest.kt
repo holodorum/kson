@@ -67,10 +67,8 @@ class SchemaDraftTest {
     private fun indexedIn(draft: SchemaDraft, root: KsonValue): IndexedSchemaDocuments =
         IndexedSchemaDocuments(SchemaDocument(root), emptyList(), listOf(draft))
 
-    private fun schemaAt(root: KsonValue, draft: SchemaDraft, vararg path: String): SchemaNode {
-        val values = path.runningFold(root) { parent, name -> (parent as KsonObject).propertyLookup.getValue(name) }
-        return indexedIn(draft, root).rootSchema.descend(values.drop(1))
-    }
+    private fun schemaAt(root: KsonValue, draft: SchemaDraft, vararg path: String): SchemaNode =
+        indexedIn(draft, root).rootSchema.descend(path.toList())
 
     @Test
     fun nestedSchemasAreReadInTheDraft() {

@@ -24,7 +24,7 @@ class SchemaKeywordTest {
         val messageSink = MessageSink()
         val keyword = SchemaDraft.DRAFT_7.keywordsByName.getValue(name)
         val subschemas = keyword.declaredSubschemas(schemaObject).map { declared ->
-            CompilableSubschema(declared) { SchemaParser.parseSchemaElement(schema.enter(declared.value), messageSink) }
+            CompilableSubschema(declared) { SchemaParser.parseSchemaElement(schema.enter(declared), messageSink) }
         }
         val context = KeywordContext(schema, messageSink, SameInstanceSchemas.NONE.with(schemaObject))
         return keyword.compile(context, subschemas)

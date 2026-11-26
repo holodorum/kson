@@ -26,9 +26,8 @@ class IndexedSchemaDocumentsTest {
 
     private fun resolve(schema: String): SchemaNode {
         val root = KsonCore.parseToAst(schema).ksonValue as KsonObject
-        val properties = root.propertyLookup.getValue("properties") as KsonObject
         val indexedDocuments = IndexedSchemaDocuments(SchemaDocument(root))
-        val field = indexedDocuments.rootSchema.descend(listOf(properties, properties.propertyLookup.getValue("field")))
+        val field = indexedDocuments.rootSchema.descend(listOf("properties", "field"))
         return indexedDocuments.resolveRefIfPresent(field)
     }
 
@@ -98,6 +97,26 @@ class IndexedSchemaDocumentsTest {
                 title: 'root second'
         """.trimIndent()
         assertEquals("outer second" to "http://example.com/outer.json", resolveField(schema))
+    }
+
+    @Test
+    fun resolvesAPointerThroughSeveralSubschemasUnderTheIdOnTheWay() {
+        val schema = $$"""
+            properties:
+              field:
+                '$ref': '#/definitions/outer/properties/middle/properties/inner'
+                .
+              .
+            definitions:
+              outer:
+                properties:
+                  middle:
+                    '$id': 'http://example.com/middle.json'
+                    properties:
+                      inner:
+                        title: 'inner'
+        """.trimIndent()
+        assertEquals("inner" to "http://example.com/middle.json", resolveField(schema))
     }
 
     @Test

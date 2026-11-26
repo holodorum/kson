@@ -25,8 +25,9 @@ class PinsTest {
         val root = kson(union) as KsonObject
         val indexedDocuments = IndexedSchemaDocuments(SchemaDocument(root))
         val oneOf = root.propertyLookup.getValue("oneOf") as KsonList
-        return oneOf.elements.map {
-            assertNotNull(compile(indexedDocuments.rootSchema.descend(listOf(oneOf, it))), "should compile: $it")
+        return oneOf.elements.mapIndexed { index, branch ->
+            val schema = indexedDocuments.rootSchema.descend(listOf("oneOf", "$index"))
+            assertNotNull(compile(schema), "should compile: $branch")
         }
     }
 

@@ -12,6 +12,7 @@ import org.kson.tooling.navigation.extractSchemaInfo
 import org.kson.ast.AstNode
 import org.kson.parser.Coordinates
 import org.kson.parser.Location
+import org.kson.parser.TokenType
 import org.kson.schema.IndexedSchemaDocuments
 import org.kson.schema.RefResolution
 import org.kson.schema.SchemaDocument
@@ -23,6 +24,7 @@ import org.kson.value.toKsonValueOrNull
 import org.kson.walker.AstNodeWalker
 import org.kson.walker.TreePointer
 import org.kson.walker.navigate
+import org.kson.walker.navigateToLocationWithPointer
 import org.kson.walker.nodesAlong
 import kotlin.js.ExperimentalJsExport
 import kotlin.js.JsExport
@@ -134,7 +136,7 @@ object KsonTooling {
         val indexedDocuments = IndexedSchemaDocuments(SchemaDocument(parsedSchema))
         val pathToHolder = AstNodeWalker.nodesAlong(schemaAst, documentPointer).dropLast(1)
             .map { it.toKsonValueOrNull() ?: return emptyList() }
-        val baseUri = indexedDocuments.rootSchema.descend(pathToHolder).innerBaseUri
+        val baseUri = indexedDocuments.rootSchema.innerBaseUriAlong(pathToHolder)
         val target = (indexedDocuments.resolveRef(ref, baseUri) as? RefResolution.Found)
             ?.target ?: return emptyList()
 
@@ -313,6 +315,39 @@ object KsonTooling {
         val symbols = document.documentSymbols
         if (symbols.isEmpty()) return emptyList()
         return SiblingKeyBuilder.build(symbols, line, column)
+    }
+
+    /**
+     * Get the RFC 6901 JSON Pointer to the innermost value at a position in a document.
+     *
+     * The innermost value is the deepest value whose source span contains the position, where the span of a quoted
+     * string includes its quotes.  Keys and the space between values belong to no value of their own, so a position
+     * there gives the object or array that contains them.  An object or dash list written without braces or brackets
+     * starts at its first key or dash, so the indentation of its first line lies outside it.  A position outside every
+     * value gives `""`, the pointer to the whole document.
+     *
+     * @param document The pre-parsed document
+     * @param line The zero-based line number
+     * @param column The zero-based column number
+     * @return The pointer, such as `/servers/0/port`
+     */
+    fun getInstancePointerAtLocation(document: ToolingDocument, line: Int, column: Int): String {
+        val root = document.rootAstNode ?: return ""
+        val position = ontoStringContent(document, Coordinates(line, column))
+        val found = AstNodeWalker.navigateToLocationWithPointer(root, position) ?: return ""
+        return found.pointerFromRoot.pointer.pointerString
+    }
+
+    /**
+     * Returns [position], moved from the quote of a quoted string onto the string's content.  The AST gives a quoted
+     * string the span of its content alone, so a position on one of its quotes would otherwise fall outside it.
+     */
+    private fun ontoStringContent(document: ToolingDocument, position: Coordinates): Coordinates {
+        val quote = document.meaningfulTokens.firstOrNull { token ->
+            (token.tokenType == TokenType.STRING_OPEN_QUOTE || token.tokenType == TokenType.STRING_CLOSE_QUOTE) &&
+                Location.containsCoordinates(token.lexeme.location, position)
+        } ?: return position
+        return if (quote.tokenType == TokenType.STRING_OPEN_QUOTE) quote.lexeme.location.end else quote.lexeme.location.start
     }
 
     /**

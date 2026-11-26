@@ -5,14 +5,19 @@ import org.kson.uri.UriReference
 import org.kson.value.KsonObject
 import org.kson.value.KsonString
 import org.kson.value.KsonValue
+import org.kson.value.navigation.json_pointer.JsonPointer
 
 /**
- * A schema together with the base URI it inherits, the draft that defines its keywords, and the indexed documents
- * its `$ref`s resolve in.
+ * A schema together with its place in a document, the base URI it inherits, the draft that defines its keywords, and
+ * the indexed documents its `$ref`s resolve in.
+ *
+ * Equality leaves out where the value is, as a [KsonValue]'s equality leaves out its location: nodes that differ only
+ * in [document] and [pointer] are equal.
  *
  * @param baseUri The base URI that [value] inherits from its parent schema, or from its document for a root schema.
  *   It depends only on where [value] sits in its document, so it is the same whether [value] is reached through
  *   subschemas or `$ref`s.
+ * @param place Where [value] is in its document
  * @param unresolvedRef The `$ref` in [value] that hides the keywords beside it but couldn't be followed, if any
  */
 @ConsistentCopyVisibility
@@ -21,21 +26,47 @@ data class SchemaNode internal constructor(
     val baseUri: UriReference,
     internal val draft: SchemaDraft,
     internal val indexedDocuments: IndexedSchemaDocuments,
+    internal val place: Place,
     val unresolvedRef: UnresolvedRef? = null
 ) {
+    /** The schema document that [value] is in */
+    val document: SchemaDocument get() = place.document
+
+    /** The JSON Pointer from the root of [document] to [value] */
+    val pointer: JsonPointer get() = JsonPointer.fromTokens(place.path)
+
     val endsAtUnresolvedRef: Boolean get() = unresolvedRef != null
 
     /** The base URI inside [value], which its `$ref` resolves against and its subschemas inherit */
     val innerBaseUri: UriReference by lazy { baseUri.withIdOf(value, draft) }
 
-    /** Returns a node for [child], a value inside this schema, with [innerBaseUri] as its base URI */
-    internal fun enter(child: KsonValue): SchemaNode = SchemaNode(child, innerBaseUri, draft, indexedDocuments)
+    /** Returns the node for [declared], a subschema of this schema */
+    internal fun enter(declared: DeclaredSubschema): SchemaNode = enter(declared.path, declared.value)
 
     /**
-     * Returns the node for the last value in [path], or this node when the path is empty.  The first value must sit
-     * directly inside this schema, and each later value directly inside the value before it.
+     * Returns a node for [child], the value at the JSON Pointer tokens [path] inside this schema, with [innerBaseUri]
+     * as its base URI
      */
-    fun descend(path: List<KsonValue>): SchemaNode = path.fold(this) { parent, child -> parent.enter(child) }
+    internal fun enter(path: List<String>, child: KsonValue): SchemaNode =
+        SchemaNode(child, innerBaseUri, draft, indexedDocuments, place.below(path))
+
+    /**
+     * Returns the node for the value at the JSON Pointer tokens [path] inside this schema, or this node when the path
+     * is empty.  Each value on the path inherits its base URI from the value before it.
+     *
+     * @throws IllegalArgumentException if [path] leads to no value
+     */
+    internal fun descend(path: List<String>): SchemaNode = path.fold(this) { parent, token ->
+        val child = requireNotNull(parent.value.valueAt(listOf(token))) { "No value at $path" }
+        parent.enter(listOf(token), child)
+    }
+
+    /**
+     * Returns the base URI inside the last value of [path], or [innerBaseUri] when the path is empty.  The first value
+     * must sit directly inside this schema, and each later value directly inside the value before it.
+     */
+    fun innerBaseUriAlong(path: List<KsonValue>): UriReference =
+        path.fold(innerBaseUri) { baseUri, child -> baseUri.withIdOf(child, draft) }
 
     /**
      * The direct subschemas of this schema, in the order validation applies their keywords.  The schema its `$ref`
@@ -45,8 +76,8 @@ data class SchemaNode internal constructor(
         val schemaObject = value as? KsonObject ?: return@lazy emptyList()
         listOfNotNull(refTarget(schemaObject)) + draft.keywords.flatMap { keyword ->
             val declaredSubschemas = keyword.declaredSubschemas(schemaObject)
-            val alternatives = declaredSubschemas.filter { it.applies is Applies.Alternative }.map { enter(it.value) }
-            val condition = declaredSubschemas.firstOrNull { it.applies == Applies.Condition }?.value
+            val alternatives = declaredSubschemas.filter { it.applies is Applies.Alternative }.map { enter(it) }
+            val condition = declaredSubschemas.firstOrNull { it.applies == Applies.Condition }
             val amongAlternatives = if (alternatives.isEmpty()) null else SchemaChoice.Among(alternatives)
             val byCondition = condition?.let { SchemaChoice.By(enter(it)) }
             declaredSubschemas.map { declared ->
@@ -55,7 +86,7 @@ data class SchemaNode internal constructor(
                     Applies.Condition, Applies.Then, Applies.Else -> byCondition
                     else -> null
                 }
-                val subschema = { indexedDocuments.resolveRefIfPresent(enter(declared.value)) }
+                val subschema = { indexedDocuments.resolveRefIfPresent(enter(declared)) }
                 Subschema(declared.keyword, subschema, declared.applies, choice)
             }
         }
@@ -69,6 +100,12 @@ data class SchemaNode internal constructor(
             ?: return null
         return Subschema($$"$ref", { indexedDocuments.resolveRefIfPresent(target) }, Applies.InPlace, choice = null)
     }
+
+    override fun equals(other: Any?): Boolean = this === other || other is SchemaNode &&
+        value == other.value && baseUri == other.baseUri && draft == other.draft &&
+        indexedDocuments == other.indexedDocuments && unresolvedRef == other.unresolvedRef
+
+    override fun hashCode(): Int = listOf(value, baseUri, draft, indexedDocuments, unresolvedRef).hashCode()
 }
 
 /** A `$ref` that couldn't be followed to a schema, and why */
