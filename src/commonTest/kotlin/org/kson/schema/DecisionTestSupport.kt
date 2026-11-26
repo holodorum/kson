@@ -1,15 +1,29 @@
 package org.kson.schema
 
 import org.kson.KsonCore
+import org.kson.ast.KsonRootImpl
 import org.kson.parser.Location
 import org.kson.parser.MessageSink
+import org.kson.parser.messages.MessageSeverity
 import org.kson.value.KsonObject
 import org.kson.value.KsonValue
+import org.kson.value.toKsonValueOrNull
 import kotlin.test.assertNotNull
 
 /** Helpers for tests of what a schema decides about an instance in a document that may not be finished */
 internal object DecisionTestSupport {
     fun value(source: String): KsonValue = assertNotNull(KsonCore.parseToAst(source).ksonValue, "should parse: $source")
+
+    /** The value of [source] as far as it parses, without the properties and items that don't */
+    fun partialValue(source: String): KsonValue {
+        val root = KsonCore.parseToAst(source).ast as? KsonRootImpl
+        return assertNotNull(root?.rootNode?.toKsonValueOrNull(), "should parse in part: $source")
+    }
+
+    /** Where [source] has syntax errors */
+    fun syntaxErrorsIn(source: String): List<Location> = KsonCore.parseToAst(source).messages
+        .filter { it.message.type.severity == MessageSeverity.ERROR }
+        .map { it.location }
 
     /** Compiles [root] as a schema document's root.  An error inside it goes unreported and constrains nothing. */
     fun compile(root: KsonValue): JsonSchema? =

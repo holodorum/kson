@@ -10,6 +10,7 @@ import org.kson.schema.DecisionTestSupport.rulesOutBranch
 import org.kson.schema.DecisionTestSupport.schema
 import org.kson.schema.DecisionTestSupport.value
 import org.kson.uri.UriReference
+import org.kson.value.KsonObject
 import org.kson.value.KsonValue
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -206,6 +207,16 @@ class SchemaDecisionsTest {
 
         assertTrue(rulesOutBranch(schema, document))
         assertFalse(rulesOutBranch(schema, document, authoring = locationOf("kind", document)))
+    }
+
+    @Test
+    fun aRejectedNameInsideTheForgivenSpanRulesOutNothing() {
+        val schema = compiled("additionalProperties: false")
+        val document = kson("radius: 3")
+        val name = (document as KsonObject).propertyMap.getValue("radius").propName.location
+
+        assertTrue(rulesOutBranch(schema, document))
+        assertFalse(rulesOutBranch(schema, document, authoring = name))
     }
 
     @Test

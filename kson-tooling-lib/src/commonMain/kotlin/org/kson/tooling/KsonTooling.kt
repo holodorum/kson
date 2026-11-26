@@ -289,7 +289,9 @@ object KsonTooling {
      *
      * If a [schema] is provided, the document is validated against it,
      * and any schema validation messages are added to the document's
-     * parse messages
+     * parse messages. A document with syntax errors is validated as far
+     * as it parsed, leaving out what more input at its syntax errors may
+     * still put right, such as a property it lacks.
      *
      * @param document The pre-parsed document to validate
      * @param schema Optional pre-parsed schema document

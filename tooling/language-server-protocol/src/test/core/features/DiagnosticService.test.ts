@@ -130,6 +130,20 @@ describe('KSON Diagnostics', () => {
             assert.strictEqual(diagnostics[0].relatedInformation, undefined);
         });
 
+        it('should report schema errors above a syntax error', () => {
+            const schema = `{
+                type: object
+                properties: {
+                    age: { type: number }
+                }
+            }`;
+            const diagnostics = assertDiagnosticCount('age: "not a number"\nnext: [1,', 2, schema);
+            assert.deepStrictEqual(diagnostics.map(d => d.range.start), [
+                {line: 1, character: 6},
+                {line: 0, character: 6}
+            ], 'the unclosed list, then the type mismatch above it');
+        });
+
         it('should report no schema errors for valid document matching schema', () => {
             const schema = `{
                 type: object

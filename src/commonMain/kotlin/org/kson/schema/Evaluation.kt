@@ -354,8 +354,10 @@ internal class Properties(
 
     override fun decision(question: Question, evaluation: Evaluation): Decision = Decision.all(sequence {
         // a property's name decides that `additionalProperties: false` rejects it, and typing its value can't
-        // change that
-        if (rejected.isNotEmpty()) yield(Decision.NO_MATCH)
+        // change that, though typing the name itself can
+        for (failure in rejected) {
+            yield(if (evaluation.evaluator.isTyped(failure.location)) Decision.UNDECIDED else Decision.NO_MATCH)
+        }
         for ((name, schema) in propertySchemas) {
             if (schema != null && name !in instance.propertyLookup) yield(absentInput(schema))
         }
@@ -378,7 +380,7 @@ internal class AdditionalProperty(val property: KsonObjectProperty, val evaluati
  * @param length how many items the list has
  */
 internal class Items(
-    private val tuple: List<JsonSchema?>,
+    val tuple: List<JsonSchema?>,
     private val length: Int,
     val leading: List<Evaluation>,
     val rejected: List<LoggedMessage>,

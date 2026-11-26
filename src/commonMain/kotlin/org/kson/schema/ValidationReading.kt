@@ -2,6 +2,7 @@ package org.kson.schema
 
 import org.kson.parser.LoggedMessage
 import org.kson.parser.MessageSink
+import org.kson.parser.messages.Message
 import org.kson.parser.messages.MessageType
 import org.kson.parser.messages.schemaTitle
 import org.kson.parser.messages.withoutSchemaTitle
@@ -83,12 +84,21 @@ private fun Union.report(messageSink: MessageSink, instance: KsonValue) {
 }
 
 private fun Union.reportNoMatch(messageSink: MessageSink, instance: KsonValue) {
-    val attempts = branches.map { branch ->
-        LabelledMessageSink(branch.schema.descriptionWithDefault(), MessageSink().also { branch.report(it) })
-    }
-    val noMatch = if (exclusive) MessageType.SCHEMA_ONE_OF_VALIDATION_FAILED else MessageType.SCHEMA_ANY_OF_VALIDATION_FAILED
-    reportUnionMatchFailure(branches.map { it.schema }, instance, messageSink, attempts, noMatch.create())
+    val attempts = branches.map { it.attempt(Evaluation::report) }
+    reportUnionMatchFailure(branches.map { it.schema }, instance, messageSink, attempts, noMatch)
 }
+
+/** What [read] finds wrong with this record's instance, labelled as a union's report names the branch it tried */
+internal fun Evaluation.attempt(read: (Evaluation, MessageSink) -> Unit): LabelledMessageSink =
+    LabelledMessageSink(schema.descriptionWithDefault(), MessageSink().also { read(this, it) })
+
+/** What a union reports when its instance matches none of its branches */
+internal val Union.noMatch: Message
+    get() = if (exclusive) {
+        MessageType.SCHEMA_ONE_OF_VALIDATION_FAILED.create()
+    } else {
+        MessageType.SCHEMA_ANY_OF_VALIDATION_FAILED.create()
+    }
 
 private fun Not.report(messageSink: MessageSink, instance: KsonValue) {
     if (negated.valid) {
@@ -105,15 +115,18 @@ private fun Properties.report(messageSink: MessageSink) {
     additional.forEach { it.report(messageSink) }
 }
 
-/** Reports what is wrong with the property's value under a heading naming the property */
 private fun AdditionalProperty.report(messageSink: MessageSink) {
-    if (evaluation.valid) return
+    if (!evaluation.valid) reportFailures(messageSink, MessageSink().also { evaluation.report(it) }.loggedMessages())
+}
+
+/** Reports [failures], what is wrong with the property's value, under a heading naming the property */
+internal fun AdditionalProperty.reportFailures(messageSink: MessageSink, failures: List<LoggedMessage>) {
     val name = property.propName
     messageSink.error(
         name.location,
         MessageType.SCHEMA_ADDITIONAL_PROPERTY_SCHEMA_MISMATCH.create(name.value, evaluation.schema.descriptionWithDefault())
     )
-    messageSink.log(MessageSink().also { evaluation.report(it) }.loggedMessages())
+    messageSink.log(failures)
 }
 
 private fun Items.report(messageSink: MessageSink) {
@@ -139,11 +152,14 @@ private fun Dependency.report(messageSink: MessageSink) {
     }
 }
 
-/** Reports what is wrong with the object, each message saying which property makes the dependency apply */
 private fun SchemaDependency.report(messageSink: MessageSink) {
-    if (evaluation.valid) return
+    if (!evaluation.valid) reportFailures(messageSink, MessageSink().also { evaluation.report(it) }.loggedMessages())
+}
+
+/** Reports [failures], what is wrong with the object, each message saying which property makes the dependency apply */
+internal fun SchemaDependency.reportFailures(messageSink: MessageSink, failures: List<LoggedMessage>) {
     val requiredByName = requiredBy.propName.value
-    MessageSink().also { evaluation.report(it) }.loggedMessages().forEach { logged ->
+    failures.forEach { logged ->
         val message = MessageType.SCHEMA_DEPENDENCIES_SCHEMA_ERROR.create(requiredByName, logged.message.toString())
         messageSink.log(logged.copy(message = message))
     }
@@ -153,4 +169,4 @@ private fun Ref.report(messageSink: MessageSink) {
     if (target != null) target.report(messageSink) else messageSink.log(unresolved)
 }
 
-private fun MessageSink.log(messages: List<LoggedMessage>) = messages.forEach { log(it) }
+internal fun MessageSink.log(messages: List<LoggedMessage>) = messages.forEach { log(it) }

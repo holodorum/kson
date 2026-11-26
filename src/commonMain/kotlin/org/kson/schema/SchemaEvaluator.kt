@@ -1,5 +1,6 @@
 package org.kson.schema
 
+import org.kson.parser.Location
 import org.kson.parser.LoggedMessage
 import org.kson.parser.messages.MessageType
 import org.kson.schema.validators.AdditionalItemsBooleanValidator
@@ -33,8 +34,8 @@ import org.kson.value.KsonValue
 /**
  * Evaluates compiled schemas against instances, recording what each keyword finds
  *
- * @param authoring The regions of the document where more input may still go.  Only the decisions of the evaluations
- *   read them.
+ * @param authoring The regions of the document where more input may still go.  Validation doesn't read them: the
+ *   decisions of the evaluations and [reportUnfinished] do.
  */
 internal class SchemaEvaluator(val authoring: List<AuthoringRegion> = emptyList()) {
     /** The decisions about `$ref` targets read so far, created when first needed as validation reads none */
@@ -52,9 +53,15 @@ internal class SchemaEvaluator(val authoring: List<AuthoringRegion> = emptyList(
     }
 
     /** Whether [value] lies inside one of [authoring]: it is being typed, so it decides nothing yet */
-    fun isTyped(value: KsonValue): Boolean = authoring.any { value.location in it.location }
+    fun isTyped(value: KsonValue): Boolean = isTyped(value.location)
 
-    /** Whether one of [authoring] lies inside [value], so that typing can still change [value] */
+    /** Whether [location] lies inside one of [authoring] */
+    fun isTyped(location: Location): Boolean = authoring.any { location in it.location }
+
+    /**
+     * Whether one of [authoring] lies inside [value], or continues it or a value inside it, so that typing can still
+     * change [value]
+     */
     fun holdsTyped(value: KsonValue): Boolean = authoring.any { it.mayChange(value.location) }
 
     /**
