@@ -618,19 +618,21 @@ enum class MessageType(
             return "Must match only ONE schema, but matched: $matchedSchemas"
         }
     },
+
+    /** The args are the missing properties as a list (see [asListArg]), then the title of the schema requiring them */
     SCHEMA_REQUIRED_PROPERTY_MISSING(MessageSeverity.ERROR) {
         override fun expectedArgs(): List<String> {
             return listOf("Missing Properties", SCHEMA_TITLE)
         }
 
         override fun doFormat(parsedArgs: ParsedErrorArgs): String {
-            val missingProperties = parsedArgs.getArg("Missing Properties")
+            val missingProperties = listArg(parsedArgs.getArg("Missing Properties")).joinToString(", ")
             val schemaTitle = parsedArgs.getArg(SCHEMA_TITLE)
             return "Missing required properties${inSchema(schemaTitle)}: $missingProperties"
         }
 
         override fun doFormatBrief(parsedArgs: ParsedErrorArgs, subject: String?): String {
-            val missingProperties = parsedArgs.getArg("Missing Properties")
+            val missingProperties = listArg(parsedArgs.getArg("Missing Properties")).joinToString(", ")
             return if (subject == null) "missing $missingProperties" else "$subject lacks $missingProperties"
         }
     },
@@ -1228,6 +1230,13 @@ internal fun Message.brief(subject: String?): String? = (this as? MessageType.Me
 /** Returns the title this message names its schema by, or null if it names none */
 internal val Message.schemaTitle: String?
     get() = (this as? MessageType.MessageImpl)?.args?.getOrNull(type.schemaTitleIndex)?.ifEmpty { null }
+
+/** Returns the properties a [MessageType.SCHEMA_REQUIRED_PROPERTY_MISSING] reports missing, none for other messages */
+internal val Message.missingProperties: List<String>
+    get() {
+        if (type != MessageType.SCHEMA_REQUIRED_PROPERTY_MISSING) return emptyList()
+        return listArg((this as? MessageType.MessageImpl)?.args?.first())
+    }
 
 /** Returns this message without the title it names its schema by */
 internal fun Message.withoutSchemaTitle(): Message {

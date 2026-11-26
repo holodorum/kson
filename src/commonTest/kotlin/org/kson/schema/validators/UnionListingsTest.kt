@@ -455,16 +455,20 @@ class UnionListingsTest : JsonSchemaTest {
         )
     }
 
-    /** An empty shape lacks a different pair of properties in each branch: its one error lists what each lacks. */
+    /**
+     * An empty shape lacks `kind` in every branch and a different property besides in each: its one error names `kind`
+     * where a missing property is reported, and lists what each branch lacks.
+     */
     @Test
-    fun testAnEmptyShapeListsWhatEachBranchLacks() {
+    fun testAnEmptyShapeNamesThePropertyEveryBranchLacks() {
         val errors = assertKsonSchemaErrorAtLocation(
             "shape: {}",
             shapes,
-            listOf(SCHEMA_ONE_OF_VALIDATION_FAILED),
+            listOf(SCHEMA_REQUIRED_PROPERTY_MISSING),
             listOf(Location(Coordinates(0, 7), Coordinates(0, 9), 7, 9))
         )
 
+        assertEquals("Missing required properties: kind", errors.single().message.toString())
         assertEquals(
             "Value matches none of these sub-schemas:\n" +
                 "- Circle:\n" +
@@ -474,6 +478,82 @@ class UnionListingsTest : JsonSchemaTest {
                 "- Tri:\n" +
                 "    - Missing required properties: kind, base (1:8)",
             errors.single().related.single().summary.toString()
+        )
+        assertEquals(
+            listOf(
+                "Circle: missing kind, radius" to Coordinates(0, 7),
+                "Square: missing kind, side" to Coordinates(0, 7),
+                "Tri: missing kind, base" to Coordinates(0, 7)
+            ),
+            errors.single().relatedAt()
+        )
+    }
+
+    /** Both branches lack `kind` and `version`, which `oneOf` and `anyOf` name in the first branch's order */
+    @Test
+    fun testEveryPropertyEachBranchLacksIsNamed() {
+        for (keyword in listOf("oneOf", "anyOf")) {
+            val errors = assertKsonSchemaErrors(
+                "{}",
+                """
+                    {"$keyword": [
+                      {"title": "A", "required": ["kind", "a", "version"]},
+                      {"title": "B", "required": ["version", "b", "kind"]}
+                    ]}
+                """.trimIndent(),
+                listOf(SCHEMA_REQUIRED_PROPERTY_MISSING),
+                keyword
+            )
+
+            assertEquals("Missing required properties: kind, version", errors.single().message.toString(), keyword)
+            assertListings(errors.single(), SCHEMA_SUB_SCHEMA_ERRORS)
+        }
+    }
+
+    /** A union whose own schema requires the `kind` every branch lacks reports it once, explained by the listing */
+    @Test
+    fun testAPropertyTheUnionsSchemaAndEveryBranchRequireIsOneError() {
+        val errors = assertKsonSchemaErrors(
+            "{}",
+            """
+                {"title": "Shape", "required": ["kind"], "oneOf": [
+                  {"title": "Circle", "required": ["kind", "radius"]},
+                  {"title": "Square", "required": ["kind", "side"]}
+                ]}
+            """.trimIndent(),
+            listOf(SCHEMA_REQUIRED_PROPERTY_MISSING)
+        )
+
+        assertEquals("Missing required properties in Shape: kind", errors.single().message.toString())
+        assertEquals(
+            listOf(
+                "Circle: missing kind, radius" to Coordinates(0, 0),
+                "Square: missing kind, side" to Coordinates(0, 0)
+            ),
+            errors.single().relatedAt()
+        )
+    }
+
+    /** What every branch requires of the value of `size` is not what the union's value lacks, so it is not named */
+    @Test
+    fun testAPropertyEveryBranchRequiresOfAPropertysValueIsNotNamed() {
+        val errors = assertKsonSchemaErrors(
+            "size: {}",
+            """
+                {"oneOf": [
+                  {"title": "A", "properties": {"size": {"required": ["width", "depth"]}}},
+                  {"title": "B", "properties": {"size": {"required": ["width", "height"]}}}
+                ]}
+            """.trimIndent(),
+            listOf(SCHEMA_ONE_OF_VALIDATION_FAILED)
+        )
+
+        assertEquals(
+            listOf(
+                "A: size lacks width, depth" to Coordinates(0, 0),
+                "B: size lacks width, height" to Coordinates(0, 0)
+            ),
+            errors.single().relatedAt()
         )
     }
 

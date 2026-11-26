@@ -4,6 +4,7 @@ import org.kson.value.KsonObject
 import org.kson.value.KsonString
 import org.kson.parser.LoggedMessage
 import org.kson.parser.messages.MessageType
+import org.kson.parser.messages.asListArg
 
 internal class RequiredValidator(
     internal val required: List<KsonString>,
@@ -16,7 +17,7 @@ internal class RequiredValidator(
         val propertyNames = node.propertyMap.keys
         val missingProperties = required.filter { !propertyNames.contains(it.value) }
         return if (missingProperties.isNotEmpty()) {
-            val missingPropertyNames = missingProperties.joinToString(", ") { it.value }
+            val missingPropertyNames = missingProperties.map { it.value }.asListArg()
             listOf(
                 LoggedMessage(
                     node.location.trimToFirstLine(),

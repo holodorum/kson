@@ -8,7 +8,10 @@ import org.kson.parser.MessageSink
 import org.kson.parser.RelatedMessages
 import org.kson.parser.messages.Message
 import org.kson.parser.messages.MessageType.SCHEMA_OTHER_SUB_SCHEMA_ERRORS
+import org.kson.parser.messages.MessageType.SCHEMA_REQUIRED_PROPERTY_MISSING
 import org.kson.parser.messages.MessageType.SCHEMA_SUB_SCHEMA_ERRORS
+import org.kson.parser.messages.asListArg
+import org.kson.parser.messages.missingProperties
 import org.kson.parser.messages.withoutSchemaTitle
 import org.kson.schema.JsonObjectSchema
 import org.kson.schema.JsonSchema
@@ -32,9 +35,10 @@ import org.kson.schema.Pins
  * Narrowing is a heuristic, so it only orders the report: the leading branches come first and every
  * other branch is still listed.  At least one error is always emitted.
  *
- * The report lists the branches in [LoggedMessage.related] listings of one error, not in errors of their own: the
- * no-match error when nothing is reported separately or the leading branches have errors besides, and otherwise the
- * first error reported separately.
+ * The report lists the branches in [LoggedMessage.related] listings of one error, not in errors of their own.  When
+ * nothing is reported separately or the leading branches have errors besides, that is the no-match error, or, where
+ * every leading branch lacks the same required properties, a `required` error naming them.  Otherwise it is the first
+ * error reported separately.
  *
  * A pinned value that lies inside one of [authoring], the locations of values still being typed, pins nothing.
  */
@@ -66,7 +70,7 @@ internal fun reportUnionMatchFailure(
     val listings = mutableListOf<RelatedMessages>()
     val explained = if (reportedSeparately.isEmpty() || leadingHaveUnreportedErrors) {
         if (leading.isNotEmpty()) listings += subSchemaErrors(SCHEMA_SUB_SCHEMA_ERRORS, leading, ksonValue, alreadyReported)
-        LoggedMessage(anchor, noMatchMessage)
+        missingInEach(leading, alreadyReported, anchor) ?: LoggedMessage(anchor, noMatchMessage)
     } else {
         reportedSeparately.first()
     }
@@ -106,6 +110,26 @@ private fun errorsSharedBy(subSchemas: List<LabelledMessageSink>): SharedErrors 
 
 /** The errors that sub-schemas share, each [reported] once, and [logged] as each sub-schema logged them */
 private class SharedErrors(val reported: Set<LoggedMessage>, val logged: Set<LoggedMessage>)
+
+/**
+ * The `required` error at [anchor] for the properties that each of [subSchemas] reports missing there in an error not
+ * [alreadyReported], in the order the first lists them, or null if they lack none in common.  It names no schema, as
+ * each of them requires the properties.
+ */
+private fun missingInEach(
+    subSchemas: List<LabelledMessageSink>,
+    alreadyReported: Set<LoggedMessage>,
+    anchor: Location
+): LoggedMessage? {
+    val missing = subSchemas.map { subSchema ->
+        (subSchema.messageSink.loggedMessages() - alreadyReported)
+            .filter { it.location == anchor }
+            .flatMap { it.message.missingProperties }
+    }
+    val inEach = missing.firstOrNull().orEmpty().filter { property -> missing.all { property in it } }.distinct()
+    if (inEach.isEmpty()) return null
+    return LoggedMessage(anchor, SCHEMA_REQUIRED_PROPERTY_MISSING.create(inEach.asListArg(), ""))
+}
 
 /**
  * The indices of the [branches] that lead the report, per [reportUnionMatchFailure]; the enum errors
