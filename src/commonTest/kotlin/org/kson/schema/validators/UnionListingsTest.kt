@@ -557,6 +557,29 @@ class UnionListingsTest : JsonSchemaTest {
         )
     }
 
+    /** A's name with a line break is one property, not `foo` and `bar`, and A's line keeps it whole */
+    @Test
+    fun testANameWithALineBreakIsOneProperty() {
+        val errors = assertKsonSchemaErrors(
+            "{}",
+            """
+                {"oneOf": [
+                  {"title": "A", "required": ["foo\nbar", "a"]},
+                  {"title": "B", "required": ["foo", "bar"]}
+                ]}
+            """.trimIndent(),
+            listOf(SCHEMA_ONE_OF_VALIDATION_FAILED)
+        )
+
+        assertEquals(
+            listOf(
+                "A: missing foo\nbar, a" to Coordinates(0, 0),
+                "B: missing foo, bar" to Coordinates(0, 0)
+            ),
+            errors.single().relatedAt()
+        )
+    }
+
     /** The first branch fails only on the shared error, so it is named at the union's value. */
     @Test
     fun testABranchWithNoOtherErrorIsNamedAtTheUnion() {

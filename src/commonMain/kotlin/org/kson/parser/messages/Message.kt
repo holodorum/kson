@@ -1218,11 +1218,20 @@ private const val SCHEMA_TITLE = "Schema Title"
 
 private fun inSchema(schemaTitle: String?): String = if (schemaTitle.isNullOrEmpty()) "" else " in $schemaTitle"
 
-/** These items as an arg that holds a list, which [MessageType.create] takes as one string: an item on each line */
-internal fun List<String>.asListArg(): String = joinToString("\n")
+/**
+ * These items as an arg that holds a list, which [MessageType.create] takes as one string: each item on a line of its
+ * own, with its backslashes and line breaks escaped, so that every item reads back whole, an empty one too
+ */
+internal fun List<String>.asListArg(): String =
+    joinToString("") { item -> item.replace("\\", "\\\\").replace("\n", "\\n") + "\n" }
 
 /** The items of an arg that holds a list (see [asListArg]) */
-private fun listArg(arg: String?): List<String> = arg.orEmpty().lines().filter { it.isNotEmpty() }
+private fun listArg(arg: String?): List<String> = arg.orEmpty().split("\n").dropLast(1).map { item ->
+    listItemEscape.replace(item) { escape -> if (escape.value == "\\n") "\n" else "\\" }
+}
+
+/** What [asListArg] writes for a backslash, `\\`, or a line break, `\n`, in an item */
+private val listItemEscape = Regex("""\\[\\n]""")
 
 /** Returns this message in short, or null if it has no short form (see [MessageType.doFormatBrief]) */
 internal fun Message.brief(subject: String?): String? = (this as? MessageType.MessageImpl)?.brief(subject)
