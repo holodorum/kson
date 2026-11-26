@@ -21,6 +21,9 @@ class PinsTest {
         return assertNotNull(compile(indexedDocuments.rootSchema), "should compile: $schema")
     }
 
+    private fun locationOf(property: String, document: KsonValue) =
+        (document as KsonObject).propertyLookup.getValue(property).location
+
     private fun branchesOf(union: String): List<JsonSchema> {
         val root = kson(union) as KsonObject
         val indexedDocuments = IndexedSchemaDocuments(SchemaDocument(root))
@@ -71,9 +74,19 @@ class PinsTest {
         assertEquals(branches, pinned.branches, "branches")
     }
 
+    private fun assertPinned(pins: Pins, branches: List<Int>, others: List<Int>) {
+        assertPinned(pins, branches)
+        assertEquals(others, assertIs<Pins.Pinned>(pins).others, "others")
+    }
+
     private fun assertCandidates(pins: Pins, branches: List<Int>) {
         val candidates = assertIs<Pins.Candidates>(pins)
         assertEquals(branches, candidates.branches, "branches")
+    }
+
+    private fun assertCandidates(pins: Pins, branches: List<Int>, ruledOut: List<Int>) {
+        assertCandidates(pins, branches)
+        assertEquals(ruledOut, assertIs<Pins.Candidates>(pins).ruledOut, "ruledOut")
     }
 
     @Test
@@ -170,7 +183,7 @@ class PinsTest {
             """.trimIndent()
         )
 
-        assertPinned(Pins.ofAll(branches, kson("kind: circle")), branches = listOf(0))
+        assertPinned(Pins.ofAll(branches, kson("kind: circle")), branches = listOf(0), others = listOf(1))
     }
 
     @Test
@@ -190,7 +203,7 @@ class PinsTest {
             """.trimIndent()
         )
 
-        assertCandidates(Pins.ofAll(branches, kson("kind: A")), branches = listOf(0, 1))
+        assertCandidates(Pins.ofAll(branches, kson("kind: A")), branches = listOf(0, 1), ruledOut = listOf(2))
     }
 
     @Test
@@ -244,7 +257,7 @@ class PinsTest {
             """.trimIndent()
         )
 
-        assertPinned(Pins.ofAll(branches, document), branches = listOf(0))
+        assertPinned(Pins.ofAll(branches, document), branches = listOf(0), others = listOf(1))
     }
 
     @Test
@@ -290,9 +303,13 @@ class PinsTest {
         )
         val document = kson("kind: square")
 
-        assertCandidates(Pins.ofAll(branches, document), branches = listOf(1))
-        assertCandidates(Pins.ofDiscriminators(branches, document), branches = listOf(0, 1))
-        assertCandidates(Pins.ofDiscriminators(branches, kson("kind: circle")), branches = listOf(0, 1))
+        assertCandidates(Pins.ofAll(branches, document), branches = listOf(1), ruledOut = listOf(0))
+        assertCandidates(Pins.ofDiscriminators(branches, document), branches = listOf(0, 1), ruledOut = emptyList())
+        assertCandidates(
+            Pins.ofDiscriminators(branches, kson("kind: circle")),
+            branches = listOf(0, 1),
+            ruledOut = emptyList()
+        )
     }
 
     @Test
@@ -533,7 +550,7 @@ class PinsTest {
             """.trimIndent()
         )
 
-        assertCandidates(Pins.ofAll(branches, kson("kind: circel")), branches = listOf(2))
+        assertCandidates(Pins.ofAll(branches, kson("kind: circel")), branches = listOf(2), ruledOut = listOf(0, 1))
     }
 
     @Test
@@ -552,7 +569,11 @@ class PinsTest {
 
     @Test
     fun noBranchesDecideNothing() {
-        assertCandidates(Pins.ofAll(emptyList(), kson("kind: circle")), branches = emptyList())
+        assertCandidates(
+            Pins.ofAll(emptyList(), kson("kind: circle")),
+            branches = emptyList(),
+            ruledOut = emptyList()
+        )
     }
 
     /** A union whose first branch has `kind` as a lone `$ref` to the definition `A` in [definitions]. */
@@ -762,18 +783,192 @@ class PinsTest {
     fun aValueThatIsNotAnObjectRulesOutNoBranch() {
         val everyBranch = listOf(0, 1, 2)
 
-        assertCandidates(Pins.ofAll(shapes, kson("3")), branches = everyBranch)
-        assertCandidates(Pins.ofAll(shapes, kson("circel")), branches = everyBranch)
-        assertCandidates(Pins.ofAll(shapes, kson("[1, 2]")), branches = everyBranch)
-        assertCandidates(Pins.ofAll(shapes, kson("%kind\n  circel\n%%")), branches = everyBranch)
+        assertCandidates(Pins.ofAll(shapes, kson("3")), branches = everyBranch, ruledOut = emptyList())
+        assertCandidates(Pins.ofAll(shapes, kson("circel")), branches = everyBranch, ruledOut = emptyList())
+        assertCandidates(Pins.ofAll(shapes, kson("[1, 2]")), branches = everyBranch, ruledOut = emptyList())
+        assertCandidates(
+            Pins.ofAll(shapes, kson("%kind\n  circel\n%%")),
+            branches = everyBranch,
+            ruledOut = emptyList()
+        )
     }
 
     @Test
     fun aBranchThatDidNotCompilePinsNothingAndStaysACandidate() {
         val circle = shapes.first()
 
-        assertCandidates(Pins.ofAll(listOf(null, circle), kson("kind: square")), branches = listOf(0))
-        assertPinned(Pins.ofAll(listOf(null, circle), kson("kind: circle")), branches = listOf(1))
-        assertCandidates(Pins.ofAll(listOf(null, null), kson("kind: circle")), branches = listOf(0, 1))
+        assertCandidates(
+            Pins.ofAll(listOf(null, circle), kson("kind: square")),
+            branches = listOf(0),
+            ruledOut = listOf(1)
+        )
+        assertPinned(
+            Pins.ofAll(listOf(null, circle), kson("kind: circle")),
+            branches = listOf(1),
+            others = listOf(0)
+        )
+        assertCandidates(
+            Pins.ofAll(listOf(null, null), kson("kind: circle")),
+            branches = listOf(0, 1),
+            ruledOut = emptyList()
+        )
+    }
+
+    @Test
+    fun aHalfTypedValueContradictsNoPin() {
+        for (halfTyped in listOf("kind: cir", "kind: 'cir'", "kind: \"cir\"")) {
+            val document = kson(halfTyped)
+
+            assertCandidates(
+                Pins.ofAll(shapes, document, authoring = listOf(locationOf("kind", document))),
+                branches = listOf(0, 1, 2),
+                ruledOut = emptyList()
+            )
+        }
+    }
+
+    @Test
+    fun aHalfTypedNumberContradictsNoPin() {
+        val branches = branchesOf(
+            """
+                oneOf:
+                  - properties:
+                      version:
+                        const: 10
+                  - properties:
+                      version:
+                        const: 20
+            """.trimIndent()
+        )
+        val document = kson("version: 1")
+
+        assertCandidates(
+            Pins.ofAll(branches, document, authoring = listOf(locationOf("version", document))),
+            branches = listOf(0, 1),
+            ruledOut = emptyList()
+        )
+    }
+
+    @Test
+    fun aHalfTypedValueSelectsNothingEvenWhenItMatchesAPin() {
+        val document = kson("kind: circle")
+
+        assertCandidates(
+            Pins.ofAll(shapes, document, authoring = listOf(locationOf("kind", document))),
+            branches = listOf(0, 1, 2),
+            ruledOut = emptyList()
+        )
+    }
+
+    private val shapesWithMode = branchesOf(
+        """
+            oneOf:
+              - properties:
+                  kind:
+                    const: circle
+                    .
+                  mode:
+                    const: fast
+
+              - properties:
+                  kind:
+                    const: square
+                    .
+                  mode:
+                    const: slow
+        """.trimIndent()
+    )
+
+    @Test
+    fun committedValuesStillNarrowWhileAnotherIsTyped() {
+        val document = kson(
+            """
+                kind: square
+                mode: fa
+            """.trimIndent()
+        )
+
+        assertPinned(
+            Pins.ofAll(shapesWithMode, document, authoring = listOf(locationOf("mode", document))),
+            branches = listOf(1),
+            others = emptyList()
+        )
+    }
+
+    @Test
+    fun aHalfTypedValueLeavesOtherRejectionsListed() {
+        val document = kson(
+            """
+                kind: circel
+                mode: fa
+            """.trimIndent()
+        )
+
+        assertNone(
+            Pins.ofAll(shapesWithMode, document, authoring = listOf(locationOf("mode", document))),
+            "kind" to listOf("circle", "square")
+        )
+    }
+
+    @Test
+    fun everyHalfTypedValueIsReadAsAbsent() {
+        val document = kson(
+            """
+                kind: circel
+                mode: fa
+            """.trimIndent()
+        )
+
+        assertCandidates(
+            Pins.ofAll(
+                shapesWithMode,
+                document,
+                authoring = listOf(locationOf("kind", document), locationOf("mode", document))
+            ),
+            branches = listOf(0, 1),
+            ruledOut = emptyList()
+        )
+    }
+
+    @Test
+    fun anAuthoringSpanElsewhereMasksNothing() {
+        val document = kson(
+            """
+                kind: circel
+                radius: 3
+            """.trimIndent()
+        )
+
+        assertNone(
+            Pins.ofAll(shapes, document, authoring = listOf(locationOf("radius", document))),
+            "kind" to listOf("circle", "square", "triangle")
+        )
+    }
+
+    @Test
+    fun aValueHoldingTheAuthoringSpanIsStillRead() {
+        val branches = branchesOf(
+            """
+                oneOf:
+                  - properties:
+                      shape:
+                        const: circle
+                  - properties:
+                      shape:
+                        const: square
+            """.trimIndent()
+        )
+        val document = kson(
+            """
+                shape:
+                  kind: cir
+            """.trimIndent()
+        )
+        val typedInsideShape = locationOf("kind", (document as KsonObject).propertyLookup.getValue("shape"))
+
+        assertNone(
+            Pins.ofAll(branches, document, authoring = listOf(typedInsideShape)),
+            "shape" to listOf("circle", "square")
+        )
     }
 }

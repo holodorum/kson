@@ -58,6 +58,9 @@ internal class RefValidator(
     /** The schema this `$ref` applies, or `null` if it can't be followed to one or that schema fails to parse. */
     internal fun resolvedSchema(): JsonSchema? = refParseResult.first
 
+    /** The value of the schema this `$ref` applies, as its document has it */
+    internal val appliedSchema: KsonValue get() = chainEnd.value
+
     private fun targetTitle(): String? = (resolvedSchema() as? JsonObjectSchema)?.title
 }
 

@@ -30,16 +30,43 @@ import org.kson.value.KsonList
 import org.kson.value.KsonObject
 import org.kson.value.KsonValue
 
-/** Evaluates compiled schemas against instances, recording what each keyword finds */
-internal object SchemaEvaluator {
+/**
+ * Evaluates compiled schemas against instances, recording what each keyword finds
+ *
+ * @param authoring The regions of the document where more input may still go.  Only the decisions of the evaluations
+ *   read them.
+ */
+internal class SchemaEvaluator(val authoring: List<AuthoringRegion> = emptyList()) {
+    /** The decisions about `$ref` targets read so far, created when first needed as validation reads none */
+    private var targetDecisions: HashMap<TargetQuestion, Decision>? = null
+
     /** The record of [schema] evaluated against [instance] */
     fun evaluate(schema: JsonSchema, instance: KsonValue): Evaluation = when (schema) {
         is JsonBooleanSchema -> Evaluation(
             schema,
             instance,
-            if (schema.valid) emptyList() else listOf(asserted(FalseSchemaAssertion, instance))
+            if (schema.valid) emptyList() else listOf(asserted(FalseSchemaAssertion, instance)),
+            this
         )
-        is JsonObjectSchema -> Evaluation(schema, instance, steps(schema, instance))
+        is JsonObjectSchema -> Evaluation(schema, instance, steps(schema, instance), this)
+    }
+
+    /** Whether [value] lies inside one of [authoring]: it is being typed, so it decides nothing yet */
+    fun isTyped(value: KsonValue): Boolean = authoring.any { value.location in it.location }
+
+    /** Whether one of [authoring] lies inside [value], so that typing can still change [value] */
+    fun holdsTyped(value: KsonValue): Boolean = authoring.any { it.mayChange(value.location) }
+
+    /**
+     * What [target], the evaluation of the [schema] a `$ref` applies, decides as [question] asks.  Each `$ref` compiles
+     * its own copy of the schema it names, so where several apply one schema to the same instance, as the branches of a
+     * recursive union do, the record holds an evaluation of each copy.  This decides the schema about that instance
+     * once, from the copy read first, which keeps deciding about a recursive document in proportion to its size.
+     */
+    fun targetDecision(schema: KsonValue, target: Evaluation, question: Question): Decision {
+        // the copies differ only where each cuts a `$ref` cycle through the schema, which is reported as an error
+        val decisions = targetDecisions ?: HashMap<TargetQuestion, Decision>().also { targetDecisions = it }
+        return decisions.getOrPut(TargetQuestion(schema, target.instance, question)) { target.decision(question) }
     }
 
     private fun steps(schema: JsonObjectSchema, instance: KsonValue): List<Step> {
@@ -53,8 +80,8 @@ internal object SchemaEvaluator {
     private fun step(keyword: CompiledKeyword, instance: KsonValue): Step? = when (keyword) {
         is SchemaAssertion -> asserted(keyword, instance)
         is AllOfValidator -> allOf(keyword, instance)
-        is AnyOfValidator -> union(exclusive = false, keyword.anyOf, instance)
-        is OneOfValidator -> union(exclusive = true, keyword.oneOf, instance)
+        is AnyOfValidator -> union(exclusive = false, keyword.declared, keyword.anyOf, instance)
+        is OneOfValidator -> union(exclusive = true, keyword.declared, keyword.oneOf, instance)
         is NotValidator -> Not(lazy(LazyThreadSafetyMode.NONE) { evaluate(keyword.notSchema, instance) })
         is IfValidator -> conditional(keyword, instance)
         is PropertiesValidator -> properties(keyword, instance)
@@ -71,8 +98,13 @@ internal object SchemaEvaluator {
     private fun allOf(applicator: AllOfValidator, instance: KsonValue) =
         AllOf(applicator.allOf.map { evaluate(it, instance) })
 
-    private fun union(exclusive: Boolean, branches: List<JsonSchema>, instance: KsonValue) =
-        Union(exclusive, LazyEvaluations(branches.size) { evaluate(branches[it], instance) })
+    /** The union of the [declared] branches, of which [branches] are those that compile */
+    private fun union(
+        exclusive: Boolean,
+        declared: List<JsonSchema?>,
+        branches: List<JsonSchema>,
+        instance: KsonValue
+    ) = Union(exclusive, declared, LazyEvaluations(branches.size) { evaluate(branches[it], instance) }, instance, this)
 
     private fun conditional(applicator: IfValidator, instance: KsonValue) = Conditional(
         evaluate(applicator.ifSchema, instance),
@@ -82,7 +114,11 @@ internal object SchemaEvaluator {
 
     private fun ref(applicator: RefValidator, instance: KsonValue): Ref {
         val (target, errors) = applicator.refParseResult
-        return if (target != null) Ref(evaluate(target, instance), emptyList()) else Ref(null, errors)
+        return if (target != null) {
+            Ref(applicator, evaluate(target, instance), emptyList())
+        } else {
+            Ref(applicator, null, errors)
+        }
     }
 
     private fun properties(applicator: PropertiesValidator, instance: KsonValue): Properties? {
@@ -96,13 +132,21 @@ internal object SchemaEvaluator {
         applicator.compiledPatterns?.let { evaluatePatterns(it, instanceObject, patterned, matchedByPattern) }
 
         val additionalProperties = applicator.additionalPropertiesValidator
-            ?: return Properties(declared, patterned, emptyList(), emptyList())
+            ?: return Properties(instanceObject, propertySchemas, declared, patterned, emptyList(), emptyList())
         val remaining =
             instanceObject.propertyMap.filterKeys { it !in propertySchemas && it !in matchedByPattern }.values
         return when (additionalProperties) {
-            is AdditionalPropertiesBooleanValidator ->
-                Properties(declared, patterned, additionalProperties.failures(remaining), emptyList())
+            is AdditionalPropertiesBooleanValidator -> Properties(
+                instanceObject,
+                propertySchemas,
+                declared,
+                patterned,
+                additionalProperties.failures(remaining),
+                emptyList()
+            )
             is AdditionalPropertiesSchemaValidator -> Properties(
+                instanceObject,
+                propertySchemas,
                 declared,
                 patterned,
                 emptyList(),
@@ -114,6 +158,7 @@ internal object SchemaEvaluator {
     private fun items(applicator: ItemsValidator, instance: KsonValue): Items? {
         val list = instance as? KsonList ?: return null
         val items = list.elements
+        val tuple = (applicator.itemsValidator as? LeadingItemsTupleValidator)?.schemas.orEmpty()
         val (leading, tupleLength) = when (val leadingItems = applicator.itemsValidator) {
             is LeadingItemsTupleValidator -> leadingItems.schemas.zip(items)
                 .mapNotNull { (schema, item) -> schema?.let { evaluate(it, item) } } to leadingItems.schemas.size
@@ -121,11 +166,13 @@ internal object SchemaEvaluator {
         }
         val remaining = items.drop(tupleLength)
         return when (val additionalItems = applicator.additionalItemsValidator) {
-            null -> Items(leading, emptyList(), emptyList())
-            is AdditionalItemsBooleanValidator ->
-                Items(leading, additionalItems.failures(remaining, items.size, list.location), emptyList())
+            null -> Items(tuple, items.size, leading, emptyList(), emptyList())
+            is AdditionalItemsBooleanValidator -> {
+                val rejected = additionalItems.failures(remaining, items.size, list.location)
+                Items(tuple, items.size, leading, rejected, emptyList())
+            }
             is AdditionalItemsSchemaValidator ->
-                Items(leading, emptyList(), remaining.map { evaluate(additionalItems.schema, it) })
+                Items(tuple, items.size, leading, emptyList(), remaining.map { evaluate(additionalItems.schema, it) })
         }
     }
 
@@ -141,17 +188,16 @@ internal object SchemaEvaluator {
 
     private fun dependencies(applicator: DependenciesValidator, instance: KsonValue): Dependencies? {
         val instanceObject = objectView(instance) ?: return null
-        return Dependencies(
-            applicator.dependencies.mapNotNull { (name, dependency) ->
-                instanceObject.propertyMap[name]?.let { requiredBy ->
-                    when (dependency) {
-                        is DependencyValidatorArray -> RequiredDependency(dependency.failures(instanceObject, requiredBy))
-                        is DependencyValidatorSchema ->
-                            SchemaDependency(requiredBy, evaluate(dependency.dependency, instanceObject))
-                    }
+        val triggered = applicator.dependencies.mapNotNull { (name, dependency) ->
+            instanceObject.propertyMap[name]?.let { requiredBy ->
+                when (dependency) {
+                    is DependencyValidatorArray -> RequiredDependency(dependency.failures(instanceObject, requiredBy))
+                    is DependencyValidatorSchema ->
+                        SchemaDependency(requiredBy, evaluate(dependency.dependency, instanceObject))
                 }
             }
-        )
+        }
+        return Dependencies(triggered, untriggered = triggered.size < applicator.dependencies.size)
     }
 
     /**
@@ -174,6 +220,16 @@ internal object SchemaEvaluator {
     }
 }
 
+/** [question] asked of [schema] applied to [instance], each value compared by identity */
+private class TargetQuestion(val schema: KsonValue, val instance: KsonValue, val question: Question) {
+    override fun equals(other: Any?): Boolean =
+        other is TargetQuestion && other.schema === schema && other.instance === instance && other.question == question
+
+    // hashing a value hashes everything in it, so hash where the values are instead
+    override fun hashCode(): Int =
+        (schema.location.hashCode() * 31 + instance.location.hashCode()) * 31 + question.hashCode()
+}
+
 /** [size] evaluations, each worked out by [evaluateAt] when first read */
 private class LazyEvaluations(override val size: Int, private val evaluateAt: (Int) -> Evaluation) : AbstractList<Evaluation>() {
     private val evaluations = arrayOfNulls<Evaluation>(size)
@@ -183,7 +239,7 @@ private class LazyEvaluations(override val size: Int, private val evaluateAt: (I
 
 /** What a `false` schema asserts: that no value is valid */
 private object FalseSchemaAssertion : SchemaAssertion {
-    override val whenUnfinished = WhenUnfinished.VERDICT
+    override val whenUnfinished = WhenUnfinished.SETTLED
 
     override fun failures(value: KsonValue): List<LoggedMessage> =
         listOf(LoggedMessage(value.location, MessageType.SCHEMA_FALSE_SCHEMA_ERROR.create()))

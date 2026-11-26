@@ -11,7 +11,7 @@ import org.kson.value.*
 internal class TypeValidator(private val allowedTypes: List<String>, private val propertyName: String? = null) : SchemaAssertion {
   constructor(type: String, propertyName: String? = null) : this(listOf(type), propertyName)
 
-  override val whenUnfinished = WhenUnfinished.VERDICT
+  override val whenUnfinished = WhenUnfinished.SETTLED
 
   override fun failures(value: KsonValue): List<LoggedMessage> {
     val nodeType = typeOf(value)

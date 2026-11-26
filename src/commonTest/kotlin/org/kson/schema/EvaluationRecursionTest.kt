@@ -26,7 +26,7 @@ class EvaluationRecursionTest {
         val messageSink = MessageSink()
         val schema = SchemaParser.parseSchemaRoot(IndexedSchemaDocuments(SchemaDocument(schemaRoot)), messageSink)
         assertEquals(emptyList(), messageSink.loggedMessages(), "the cycle is only found when the schema is applied")
-        return SchemaEvaluator.evaluate(assertNotNull(schema), value(instanceSource))
+        return SchemaEvaluator().evaluate(assertNotNull(schema), value(instanceSource))
     }
 
     private fun reported(evaluation: Evaluation): List<LoggedMessage> =

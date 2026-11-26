@@ -5,7 +5,7 @@ import org.kson.parser.LoggedMessage
 import org.kson.parser.messages.MessageType
 
 internal class MaxItemsValidator(private val maxItems: Long) : JsonArrayValidator() {
-    override val whenUnfinished = WhenUnfinished.VERDICT
+    override val whenUnfinished = WhenUnfinished.SETTLED
 
     override fun arrayFailures(node: KsonList): List<LoggedMessage> {
         val actualNumItems = node.elements.size

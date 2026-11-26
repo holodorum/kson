@@ -6,7 +6,8 @@ import org.kson.parser.LoggedMessage
 import org.kson.parser.messages.MessageType
 
 internal class UniqueItemsValidator(private val uniqueItems: Boolean) : JsonArrayValidator() {
-    override val whenUnfinished = WhenUnfinished.VERDICT
+    // `false` allows every list, whatever is typed in it
+    override val whenUnfinished = if (uniqueItems) WhenUnfinished.UNIQUE_ITEMS else WhenUnfinished.SETTLED
 
     override fun arrayFailures(node: KsonList): List<LoggedMessage> =
         if (uniqueItems && !areItemsUnique(node.elements)) {
@@ -14,17 +15,17 @@ internal class UniqueItemsValidator(private val uniqueItems: Boolean) : JsonArra
         } else {
             emptyList()
         }
+}
 
-    /**
-     * Check if all items in a list are unique using JSON Schema equality semantics.
-     */
-    private fun areItemsUnique(elements: List<KsonValue>): Boolean {
-        val seen = mutableSetOf<KsonValue>()
-        for (element in elements) {
-            if (!seen.add(element)) {
-                return false
-            }
+/**
+ * Check if all items in a list are unique using JSON Schema equality semantics.
+ */
+internal fun areItemsUnique(elements: List<KsonValue>): Boolean {
+    val seen = mutableSetOf<KsonValue>()
+    for (element in elements) {
+        if (!seen.add(element)) {
+            return false
         }
-        return true
     }
+    return true
 }
