@@ -387,7 +387,7 @@ class OneOfPresenceUnionTest : JsonSchemaTest {
 
     /**
      * `region` is required by Lambda but only declared by Kubernetes; matching on `required` alone would
-     * wrongly narrow to Lambda.
+     * wrongly narrow to Lambda.  Both lack `kind`, which the error names.
      */
     @Test
     fun testOneOfPresenceMatchesBranchesDeclaringPropertyEvenWhenOptional() {
@@ -442,10 +442,11 @@ class OneOfPresenceUnionTest : JsonSchemaTest {
                       - bucket
             """.trimIndent(),
             listOf(
-                SCHEMA_ONE_OF_VALIDATION_FAILED
+                SCHEMA_REQUIRED_PROPERTY_MISSING
             )
         )
 
+        assertEquals("Missing required properties: kind", errors[0].message.toString())
         assertListings(errors[0], SCHEMA_SUB_SCHEMA_ERRORS, SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
         val report = errors[0].related[0].summary.toString()
         assertContains(report, "Kubernetes")

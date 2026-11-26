@@ -6,7 +6,7 @@ import {describe, it} from 'mocha';
 import assert from "assert";
 import {DiagnosticService} from "../../../core/features/DiagnosticService";
 import {RelatedFullDocumentDiagnosticReport} from "vscode-languageserver";
-import {createKsonDocument, TEST_URI} from '../../TestHelpers.js';
+import {createKsonDocument, SCHEMA_URI, TEST_URI} from '../../TestHelpers.js';
 
 
 describe('KSON Diagnostics', () => {
@@ -262,24 +262,28 @@ describe('KSON Diagnostics', () => {
         // `circel` contradicts every branch's pin
         const kindTypo = ['shape:', '  kind: circel', '  radius: 3'].join('\n');
 
-        function related(line: number, start: number, end: number, message: string) {
-            return {location: {uri: TEST_URI, range: {start: {line, character: start}, end: {line, character: end}}}, message};
+        /** A related message at the schema the branch's `$ref` names, from its opening brace to its closing one */
+        function relatedInSchema(startLine: number, startCharacter: number, endLine: number, message: string) {
+            const range = {start: {line: startLine, character: startCharacter}, end: {line: endLine, character: 17}};
+            return {location: {uri: SCHEMA_URI, range}, message};
         }
 
-        it('should give a client that shows related information what each branch found beside the one diagnostic', () => {
+        it('should give a client that shows related information a line for each branch, at the branch in the schema', () => {
             const diagnostics = assertDiagnosticCount(kindTypo, 1, shapes);
 
             assert.strictEqual(diagnostics[0].message, 'Value must be one of: "circle", "square", "tri"');
             assert.deepStrictEqual(diagnostics[0].relatedInformation, [
-                related(1, 2, 7, 'Value matches none of these sub-schemas:'),
-                related(1, 8, 14, 'Circle: Value must be exactly equal to "circle"'),
-                related(1, 8, 14, 'Square: Value must be exactly equal to "square"'),
-                related(2, 2, 8, "Square: Additional property 'radius' is not allowed. Allowed properties: kind, side"),
-                related(1, 2, 7, 'Square: Missing required properties: side'),
-                related(1, 8, 14, 'Tri: Value must be exactly equal to "tri"'),
-                related(2, 2, 8, "Tri: Additional property 'radius' is not allowed. Allowed properties: kind, base"),
-                related(1, 2, 7, 'Tri: Missing required properties: base')
+                relatedInSchema(8, 26, 11, 'Circle: kind must be "circle"'),
+                relatedInSchema(12, 26, 15, `Square: kind must be "square"; 'radius' is not allowed; missing side`),
+                relatedInSchema(16, 23, 19, `Tri: kind must be "tri"; 'radius' is not allowed; missing base`)
             ]);
+        });
+
+        it('should point related information at the document where it is about no place in the schema', () => {
+            const anonymous = `{ "properties": { "shape": { "oneOf": [false, { "required": ["side"] }] } } }`;
+            const diagnostics = assertDiagnosticCount(kindTypo, 1, anonymous);
+
+            assert.deepStrictEqual(diagnostics[0].relatedInformation?.map(related => related.location.uri), [TEST_URI, SCHEMA_URI]);
         });
 
         it('should give a client that does not show related information the same at the end of the message', () => {

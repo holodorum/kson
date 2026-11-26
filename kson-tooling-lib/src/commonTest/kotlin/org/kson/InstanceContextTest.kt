@@ -586,7 +586,7 @@ class InstanceContextTest {
         val schema = """{"properties": {"shape": {"oneOf": [{"required": ["radius"]}, {"required": ["side"]}]}}}"""
         val document = """{"shape": {}}"""
         val related = KsonTooling.validateDocument(KsonTooling.parse(document), KsonTooling.parse(schema)).single().relatedInformation
-        assertEquals(3, related.size, related.toString())
+        assertEquals(2, related.size, "a line for each branch: $related")
         assertEquals(listOf("1 in instance_pointer=\"/shape\":", "- error at line 1, column 11 up to line 1, column 13 " +
             "(instance_pointer=\"/shape\"): \"Value must match exactly one of the specified schemas\""), section(context(schema, document, "/shape"), "Problems"))
     }

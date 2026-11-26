@@ -270,9 +270,8 @@ fn test_kson_analyze_gives_a_failed_unions_branches_as_related_information() {
         .collect();
     assert_eq!(
         vec![
-            ("Value matches none of these sub-schemas:".to_string(), 0, 0),
-            (r#"A: Value must be exactly equal to "a""#.to_string(), 0, 6),
-            (r#"B: Value must be exactly equal to "b""#.to_string(), 0, 6),
+            (r#"A: kind must be "a""#.to_string(), 0, 0),
+            (r#"B: kind must be "b""#.to_string(), 0, 0),
         ],
         related
     );

@@ -32,18 +32,22 @@ export class DiagnosticService {
 
     private getDiagnostics(document: KsonDocument): Diagnostic[] {
         const toolingDoc = document.getToolingDocument();
-        const schemaToolingDoc = isKsonSchemaDocument(document)
-            ? document.getMetaSchemaToolingDocument()
-            : document.getSchemaToolingDocument();
+        const [schemaToolingDoc, schemaUri] = isKsonSchemaDocument(document)
+            ? [document.getMetaSchemaToolingDocument(), document.getMetaSchemaDocument()?.uri]
+            : [document.getSchemaToolingDocument(), document.getSchemaDocument()?.uri];
 
         const messages = KsonTooling.getInstance()
             .validateDocument(toolingDoc, schemaToolingDoc ?? null)
             .asJsReadonlyArrayView();
 
-        return messages.map(msg => this.toDiagnostic(msg, document.uri));
+        return messages.map(msg => this.toDiagnostic(msg, document.uri, schemaUri));
     }
 
-    private toDiagnostic(msg: DiagnosticMessage, uri: DocumentUri): Diagnostic {
+    /**
+     * @param schemaUri The URI of the schema the document was validated against: related information about a place in
+     *   that schema points there
+     */
+    private toDiagnostic(msg: DiagnosticMessage, uri: DocumentUri, schemaUri: DocumentUri | undefined): Diagnostic {
         const diagnostic: Diagnostic = {
             range: toRange(msg.range),
             severity: msg.severity === KtSeverity.ERROR
@@ -55,7 +59,9 @@ export class DiagnosticService {
         const relatedInformation = msg.relatedInformation.asJsReadonlyArrayView();
         if (this.relatedInformationSupport && relatedInformation.length > 0) {
             diagnostic.relatedInformation = relatedInformation.map(related => ({
-                location: {uri, range: toRange(related.range)},
+                location: related.schemaRange && schemaUri
+                    ? {uri: schemaUri, range: toRange(related.schemaRange)}
+                    : {uri, range: toRange(related.range)},
                 message: related.message
             }));
         }

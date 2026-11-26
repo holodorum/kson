@@ -539,8 +539,8 @@ class Message(KotlinObjectBase):
     def related_information(
         self,
     ) -> List[RelatedInformation]:
-        """The messages in the listings that explain this one, each once and at its own place: a listing's heading at the
-        value its union is about, then what the listing lists
+        """The messages in the listings that explain this one, each once, such as a line for each branch of a failed
+        `oneOf` saying what it found, at the value the union is about
         """
 
 
@@ -1496,8 +1496,8 @@ TranspileOptions.Yaml = _TranspileOptions_Yaml
 
 
 class RelatedInformation(KotlinObjectBase):
-    """A message in a listing that explains a [Message], about what lies from [start] to [end], such as one error a branch
-    of a failed `oneOf` found, named after that branch
+    """A message in a listing that explains a [Message], about what lies from [start] to [end], such as what a branch of a
+    failed `oneOf` found, named after that branch
     """
 
 

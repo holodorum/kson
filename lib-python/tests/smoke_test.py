@@ -528,9 +528,8 @@ def test_analyze_gives_a_failed_unions_branches_as_related_information():
     assert errors[0].headline() == 'Value must be one of: "a", "b"'
     assert [(related.message(), related.start().line(), related.start().column())
             for related in errors[0].related_information()] == [
-        ('Value matches none of these sub-schemas:', 0, 0),
-        ('A: Value must be exactly equal to "a"', 0, 6),
-        ('B: Value must be exactly equal to "b"', 0, 6),
+        ('A: kind must be "a"', 0, 0),
+        ('B: kind must be "b"', 0, 0),
     ]
 
 

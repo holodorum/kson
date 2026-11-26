@@ -142,13 +142,15 @@ describe('KsonTextDocumentService', () => {
                 ]
             }`;
 
+            const SCHEMA_DOCUMENT_URI = 'test://schema.kson';
+
             /**
              * The one diagnostic for a `kind` neither branch allows, from a service set up with the given client
              * capabilities.
              */
             async function diagnoseAFailedUnion(capabilities: ClientCapabilities) {
                 const schemaProvider = new SchemaProviderTestStub();
-                schemaProvider.addSchema(TEST_URI, TextDocument.create('test://schema.kson', 'kson', 1, SCHEMA));
+                schemaProvider.addSchema(TEST_URI, TextDocument.create(SCHEMA_DOCUMENT_URI, 'kson', 1, SCHEMA));
                 const diagnosticConnection = new ConnectionStub();
                 const diagnosticDocuments = new KsonDocumentsManager(schemaProvider);
                 const diagnosticService = new KsonTextDocumentService(
@@ -165,17 +167,18 @@ describe('KsonTextDocumentService', () => {
                 return result.items[0];
             }
 
-            const branchesFound = [
-                'Value matches none of these sub-schemas:',
-                'A: Value must be exactly equal to "a"',
-                'B: Value must be exactly equal to "b"'
-            ];
+            const branchesFound = ['A: kind must be "a"', 'B: kind must be "b"'];
 
             it('should send it to a client that declares it for pulled diagnostics', async () => {
                 const diagnostic = await diagnoseAFailedUnion({textDocument: {diagnostic: {relatedInformation: true}}});
 
                 assert.strictEqual(diagnostic.message, 'Value must be one of: "a", "b"');
                 assert.deepStrictEqual(diagnostic.relatedInformation?.map(related => related.message), branchesFound);
+                assert.deepStrictEqual(
+                    diagnostic.relatedInformation?.map(related => related.location.uri),
+                    [SCHEMA_DOCUMENT_URI, SCHEMA_DOCUMENT_URI],
+                    'each branch is pointed at in the schema the document is validated against'
+                );
             });
 
             it('should send it to a client that declares it only for published diagnostics', async () => {

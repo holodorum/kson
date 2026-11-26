@@ -401,6 +401,11 @@ enum class MessageType(
             }
             return "Additional property '$propertyName' is not allowed${inSchema(schemaTitle)}$allowedSuffix"
         }
+
+        override fun doFormatBrief(parsedArgs: ParsedErrorArgs, subject: String?): String {
+            val notAllowed = "'${parsedArgs.getArg("Property Name")}' is not allowed"
+            return if (subject == null) notAllowed else "$notAllowed in $subject"
+        }
     },
     SCHEMA_ADDITIONAL_PROPERTY_SCHEMA_MISMATCH(MessageSeverity.ERROR) {
         override fun expectedArgs(): List<String> {
@@ -451,6 +456,19 @@ enum class MessageType(
             val subSchema = parsedArgs.getArg("Sub-schema")
             val error = parsedArgs.getArg("Error")
             return "$subSchema: $error"
+        }
+    },
+
+    /** A sub-schema's errors on one line: the args are its name, then its errors as a list (see [asListArg]) */
+    SCHEMA_SUB_SCHEMA_ERRORS_LINE(MessageSeverity.ERROR) {
+        override fun expectedArgs(): List<String> {
+            return listOf("Sub-schema", "Errors")
+        }
+
+        override fun doFormat(parsedArgs: ParsedErrorArgs): String {
+            val subSchema = parsedArgs.getArg("Sub-schema")
+            val errors = listArg(parsedArgs.getArg("Errors"))
+            return "$subSchema: ${errors.joinToString("; ") { it.removeSuffix(".") }}"
         }
     },
     SCHEMA_SUB_SCHEMA_NO_FURTHER_ERRORS(MessageSeverity.ERROR) {
@@ -518,6 +536,10 @@ enum class MessageType(
         override fun doFormat(parsedArgs: ParsedErrorArgs): String {
             val allowedValues = parsedArgs.getArg("Allowed Values")
             return "Value must be one of: $allowedValues"
+        }
+
+        override fun doFormatBrief(parsedArgs: ParsedErrorArgs, subject: String?): String? {
+            return subject?.let { "$it must be one of ${parsedArgs.getArg("Allowed Values")}" }
         }
     },
     SCHEMA_FALSE_SCHEMA_ERROR(MessageSeverity.ERROR) {
@@ -596,15 +618,22 @@ enum class MessageType(
             return "Must match only ONE schema, but matched: $matchedSchemas"
         }
     },
+
+    /** The args are the missing properties as a list (see [asListArg]), then the title of the schema requiring them */
     SCHEMA_REQUIRED_PROPERTY_MISSING(MessageSeverity.ERROR) {
         override fun expectedArgs(): List<String> {
             return listOf("Missing Properties", SCHEMA_TITLE)
         }
 
         override fun doFormat(parsedArgs: ParsedErrorArgs): String {
-            val missingProperties = parsedArgs.getArg("Missing Properties")
+            val missingProperties = listArg(parsedArgs.getArg("Missing Properties")).joinToString(", ")
             val schemaTitle = parsedArgs.getArg(SCHEMA_TITLE)
             return "Missing required properties${inSchema(schemaTitle)}: $missingProperties"
+        }
+
+        override fun doFormatBrief(parsedArgs: ParsedErrorArgs, subject: String?): String {
+            val missingProperties = listArg(parsedArgs.getArg("Missing Properties")).joinToString(", ")
+            return if (subject == null) "missing $missingProperties" else "$subject lacks $missingProperties"
         }
     },
     SCHEMA_STRING_ARRAY_ENTRY_ERROR(MessageSeverity.ERROR) {
@@ -769,6 +798,10 @@ enum class MessageType(
         override fun doFormat(parsedArgs: ParsedErrorArgs): String {
             val requiredValue = parsedArgs.getArg("Required Value")
             return "Value must be exactly equal to $requiredValue"
+        }
+
+        override fun doFormatBrief(parsedArgs: ParsedErrorArgs, subject: String?): String? {
+            return subject?.let { "$it must be ${parsedArgs.getArg("Required Value")}" }
         }
     },
     SCHEMA_ARRAY_TOO_LONG(MessageSeverity.ERROR) {
@@ -1104,6 +1137,9 @@ enum class MessageType(
         override fun toString(): String {
             return renderedMessage
         }
+
+        /** This message in short, or null if it has no short form (see [doFormatBrief]) */
+        internal fun brief(subject: String?): String? = type.doFormatBrief(ParsedErrorArgs(type, args), subject)
     }
 
     /** The index of the [SCHEMA_TITLE] arg among [expectedArgs], or -1 if this type has none */
@@ -1120,13 +1156,19 @@ enum class MessageType(
      *
      * [parsedArgs] maps the arg names given by [expectedArgs] to the arg values passed to [create]
      *
-     * These implementations are the home of all our user-facing message text: wording shared between
-     * messages should be factored into constants in this file (see [UNQUOTED_STRING_START_RULE] and
-     * [STRING_QUOTING_HINT]), and no message wording should be composed anywhere else.  Keeping every
-     * string a user might see behind this method is what makes localization a tractable future
-     * project: localizing these implementations localizes Kson's messages.
+     * These implementations, with those of [doFormatBrief], are the home of all our user-facing message text: wording
+     * shared between messages should be factored into constants in this file (see [UNQUOTED_STRING_START_RULE] and
+     * [STRING_QUOTING_HINT]), and no message wording should be composed anywhere else.  Keeping every string a user
+     * might see behind these methods is what makes localization a tractable future project: localizing these
+     * implementations localizes Kson's messages.
      */
     protected abstract fun doFormat(parsedArgs: ParsedErrorArgs): String
+
+    /**
+     * A message of this type in short, for a line that lists several, given [parsedArgs] as for [doFormat], or null to
+     * list it in full.  [subject] names the property whose value the message is about, if it is about one.
+     */
+    protected open fun doFormatBrief(parsedArgs: ParsedErrorArgs, subject: String?): String? = null
 
     /**
      * Lookup wrapper for [MessageType.create] arguments to protect against typo'ed lookups
@@ -1176,9 +1218,34 @@ private const val SCHEMA_TITLE = "Schema Title"
 
 private fun inSchema(schemaTitle: String?): String = if (schemaTitle.isNullOrEmpty()) "" else " in $schemaTitle"
 
+/**
+ * These items as an arg that holds a list, which [MessageType.create] takes as one string: each item on a line of its
+ * own, with its backslashes and line breaks escaped, so that every item reads back whole, an empty one too
+ */
+internal fun List<String>.asListArg(): String =
+    joinToString("") { item -> item.replace("\\", "\\\\").replace("\n", "\\n") + "\n" }
+
+/** The items of an arg that holds a list (see [asListArg]) */
+private fun listArg(arg: String?): List<String> = arg.orEmpty().split("\n").dropLast(1).map { item ->
+    listItemEscape.replace(item) { escape -> if (escape.value == "\\n") "\n" else "\\" }
+}
+
+/** What [asListArg] writes for a backslash, `\\`, or a line break, `\n`, in an item */
+private val listItemEscape = Regex("""\\[\\n]""")
+
+/** Returns this message in short, or null if it has no short form (see [MessageType.doFormatBrief]) */
+internal fun Message.brief(subject: String?): String? = (this as? MessageType.MessageImpl)?.brief(subject)
+
 /** Returns the title this message names its schema by, or null if it names none */
 internal val Message.schemaTitle: String?
     get() = (this as? MessageType.MessageImpl)?.args?.getOrNull(type.schemaTitleIndex)?.ifEmpty { null }
+
+/** Returns the properties a [MessageType.SCHEMA_REQUIRED_PROPERTY_MISSING] reports missing, none for other messages */
+internal val Message.missingProperties: List<String>
+    get() {
+        if (type != MessageType.SCHEMA_REQUIRED_PROPERTY_MISSING) return emptyList()
+        return listArg((this as? MessageType.MessageImpl)?.args?.first())
+    }
 
 /** Returns this message without the title it names its schema by */
 internal fun Message.withoutSchemaTitle(): Message {

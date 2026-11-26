@@ -23,6 +23,22 @@ class RequiredValidatorTest : JsonSchemaTest {
         assertEquals("Missing required properties: kind, radius", errors[0].message.toString())
     }
 
+    /** A name is listed as it is, though it holds a line break or a backslash before an `n`, or is empty */
+    @Test
+    fun testErrorMessageListsEachNameWhole() {
+        val errors = assertKsonSchemaErrors(
+            "{}",
+            """
+                {
+                    "required": ["foo\nbar", "", "back\\nslash"]
+                }
+            """,
+            listOf(SCHEMA_REQUIRED_PROPERTY_MISSING)
+        )
+
+        assertEquals("Missing required properties: foo\nbar, , back\\nslash", errors[0].message.toString())
+    }
+
     @Test
     fun testErrorMessageNamesTheSchemaByItsTitleBeforeTheList() {
         val errors = assertKsonSchemaErrors(

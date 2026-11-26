@@ -424,20 +424,47 @@ class KsonSmokeTest {
     }
 
     /**
-     * For readers that show [Message.relatedInformation] beside the [Message.headline]: the listing's heading at the
-     * value the union is about, then each error a branch found at the error's location, named after its branch
+     * For readers that show [Message.relatedInformation] beside the [Message.headline]: a line for each branch saying
+     * what it found, named after the branch, at the value the union is about
      */
     @Test
     fun testAnalyzeWithSchemaGivesAFailedUnionsBranchesAsRelatedInformation() {
         val error = analyzeAFailedUnion().single()
 
         assertEquals(
-            listOf(
-                "Value matches none of these sub-schemas:" to "1:1",
-                "A: Value must be exactly equal to \"a\"" to "1:7",
-                "B: Value must be exactly equal to \"b\"" to "1:7"
-            ),
+            listOf("A: kind must be \"a\"" to "1:1", "B: kind must be \"b\"" to "1:1"),
             error.relatedInformation.map { it.message to it.start.render1Based() }
+        )
+    }
+
+    /**
+     * Branches declared apart in the schema can find the same at the same place, here the `A` of each outer branch; as
+     * related information says nothing of where a branch is declared, they read as one
+     */
+    @Test
+    fun testAnalyzeGivesEachRelatedInformationOnce() {
+        val schemaResult = Kson.parseSchema(
+            """{"oneOf": [
+                {"properties": {"spec": {"oneOf": [
+                    {"title": "A", "properties": {"kind": {"const": "A"}}},
+                    {"title": "B", "properties": {"kind": {"const": "B"}}}
+                ]}}},
+                {"properties": {"spec": {"anyOf": [
+                    {"title": "A", "properties": {"kind": {"const": "A"}}},
+                    {"title": "B", "properties": {"kind": {"const": "B"}}, "required": ["extra"]}
+                ]}}}
+            ]}"""
+        )
+        assertIs<SchemaResult.Success>(schemaResult)
+        val error = Kson.analyze("spec: {kind: Z}", null, schemaResult.schemaValidator).errors.single()
+
+        assertEquals(
+            listOf(
+                "JSON Object Schema: A: kind must be \"A\"",
+                "JSON Object Schema: B: kind must be \"B\"",
+                "JSON Object Schema: B: kind must be \"B\"; missing extra"
+            ),
+            error.relatedInformation.map { it.message }
         )
     }
 

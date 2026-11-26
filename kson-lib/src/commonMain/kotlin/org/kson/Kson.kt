@@ -137,9 +137,9 @@ object Kson {
                 start = Position(it.location.start),
                 end = Position(it.location.end),
                 headline = it.message.toString(),
-                relatedInformation = it.relatedMessages().map { related ->
-                    RelatedInformation(related.text, Position(related.location.start), Position(related.location.end))
-                }
+                // these don't say where in the schema each message is about, so messages that differ only there are one
+                relatedInformation = it.relatedMessages().distinctBy { related -> related.text to related.location }
+                    .map { RelatedInformation(it.text, Position(it.location.start), Position(it.location.end)) }
             )
         }
     }
@@ -417,8 +417,8 @@ class Message internal constructor(
     /** What this message says, without the listings that explain it */
     val headline: String,
     /**
-     * The messages in the listings that explain this one, each once and at its own place: a listing's heading at the
-     * value its union is about, then what the listing lists
+     * The messages in the listings that explain this one, each once, such as a line for each branch of a failed
+     * `oneOf` saying what it found, at the value the union is about
      */
     val relatedInformation: List<RelatedInformation>
 ) {
@@ -436,8 +436,8 @@ class Message internal constructor(
 }
 
 /**
- * A message in a listing that explains a [Message], about what lies from [start] to [end], such as one error a branch
- * of a failed `oneOf` found, named after that branch
+ * A message in a listing that explains a [Message], about what lies from [start] to [end], such as what a branch of a
+ * failed `oneOf` found, named after that branch
  */
 class RelatedInformation internal constructor(val message: String, val start: Position, val end: Position)
 

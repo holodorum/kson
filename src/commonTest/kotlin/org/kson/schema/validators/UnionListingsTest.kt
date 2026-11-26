@@ -65,6 +65,12 @@ class UnionListingsTest : JsonSchemaTest {
 
     private fun LoggedMessage.relatedAt() = relatedMessages().map { it.text to it.location.start }
 
+    /** Where in the schema each related message's branch is declared */
+    private fun LoggedMessage.relatedInSchema() = relatedMessages().map { it.schemaLocation?.start }
+
+    /** Where in [shapes] the circle, square and tri are declared, which each branch's `$ref` names */
+    private val circleSquareAndTri = listOf(Coordinates(13, 14), Coordinates(23, 14), Coordinates(33, 11))
+
     /** `circel` contradicts every branch's pin, so one error on it explains the whole failure. */
     @Test
     fun testATypoInThePinIsOneErrorWithEveryBranchListedBeneathIt() {
@@ -96,19 +102,13 @@ class UnionListingsTest : JsonSchemaTest {
         )
         assertEquals(
             listOf(
-                "Value matches none of these sub-schemas:" to Coordinates(1, 2),
-                "Circle: Value must be exactly equal to \"circle\"" to Coordinates(1, 8),
-                "Square: Value must be exactly equal to \"square\"" to Coordinates(1, 8),
-                "Square: Additional property 'radius' is not allowed. Allowed properties: kind, side" to
-                    Coordinates(2, 2),
-                "Square: Missing required properties: side" to Coordinates(1, 2),
-                "Tri: Value must be exactly equal to \"tri\"" to Coordinates(1, 8),
-                "Tri: Additional property 'radius' is not allowed. Allowed properties: kind, base" to
-                    Coordinates(2, 2),
-                "Tri: Missing required properties: base" to Coordinates(1, 2)
+                "Circle: kind must be \"circle\"" to Coordinates(1, 2),
+                "Square: kind must be \"square\"; 'radius' is not allowed; missing side" to Coordinates(1, 2),
+                "Tri: kind must be \"tri\"; 'radius' is not allowed; missing base" to Coordinates(1, 2)
             ),
             errors[0].relatedAt()
         )
+        assertEquals(circleSquareAndTri, errors[0].relatedInSchema())
     }
 
     /**
@@ -148,10 +148,37 @@ class UnionListingsTest : JsonSchemaTest {
                 "    - Missing required properties: base (2:3)",
             errors[0].related.single().summary.toString()
         )
+        assertEquals(
+            listOf(
+                "Square: kind must be \"square\"; 'radiuss' is not allowed; missing side" to Coordinates(1, 2),
+                "Tri: kind must be \"tri\"; 'radiuss' is not allowed; missing base" to Coordinates(1, 2)
+            ),
+            errors[0].relatedAt()
+        )
+        assertEquals(circleSquareAndTri.drop(1), errors[0].relatedInSchema())
         assertListings(errors[1])
     }
 
-    /** Only a title equal to the branch's label is left out: other schemas', and under a description, stay. */
+    /** `base` is a property only Tri knows, so Tri's own error is reported, and the other branches are a line each */
+    @Test
+    fun testEachOtherBranchIsOneLineAtWhereItIsDeclared() {
+        val errors = assertKsonSchemaErrors("shape: { base: 15 }", shapes, listOf(SCHEMA_REQUIRED_PROPERTY_MISSING))
+
+        assertEquals("Missing required properties in Tri: kind", errors.single().message.toString())
+        assertEquals(
+            listOf(
+                "Circle: 'base' is not allowed; missing kind, radius" to Coordinates(0, 7),
+                "Square: 'base' is not allowed; missing kind, side" to Coordinates(0, 7)
+            ),
+            errors.single().relatedAt()
+        )
+        assertEquals(circleSquareAndTri.take(2), errors.single().relatedInSchema())
+    }
+
+    /**
+     * Only a title equal to the branch's label is left out of the summary: other schemas', and under a description,
+     * stay.  A branch's line says what is wrong in short, naming the property it is wrong in rather than the schema.
+     */
     @Test
     fun testAListingNamesEachBranchOnce() {
         val errors = assertKsonSchemaErrors(
@@ -193,13 +220,10 @@ class UnionListingsTest : JsonSchemaTest {
         )
         assertEquals(
             listOf(
-                "Value matches none of these sub-schemas:" to Coordinates(0, 0),
-                "Square: Additional property 'extra' is not allowed. Allowed properties: kind, size" to Coordinates(1, 0),
-                "pointy: Additional property 'extra' is not allowed in Tri. Allowed properties: kind, size" to
-                    Coordinates(1, 0),
-                "Box: Additional property 'depth' is not allowed in Size. Allowed properties: width" to Coordinates(3, 2),
-                "Ring: Additional property 'extra' is not allowed in Closed. Allowed properties: kind, size" to
-                    Coordinates(1, 0)
+                "Square: 'extra' is not allowed" to Coordinates(0, 0),
+                "pointy: 'extra' is not allowed" to Coordinates(0, 0),
+                "Box: 'depth' is not allowed in size" to Coordinates(0, 0),
+                "Ring: 'extra' is not allowed" to Coordinates(0, 0)
             ),
             errors[0].relatedAt()
         )
@@ -311,9 +335,8 @@ class UnionListingsTest : JsonSchemaTest {
         )
         assertEquals(
             listOf(
-                "Value matches none of these sub-schemas:" to Coordinates(0, 0),
-                "A: Additional property 'z' is not allowed. Allowed properties: k" to Coordinates(0, 0),
-                "B: Missing required properties: x" to Coordinates(0, 0)
+                "A: 'z' is not allowed" to Coordinates(0, 0),
+                "B: missing x" to Coordinates(0, 0)
             ),
             errors.single().relatedAt()
         )
@@ -335,9 +358,8 @@ class UnionListingsTest : JsonSchemaTest {
 
         assertEquals(
             listOf(
-                "Value matches none of these sub-schemas:" to Coordinates(0, 0),
-                "round: Missing required properties in Circle: radius" to Coordinates(0, 0),
-                "Square: Missing required properties: side" to Coordinates(0, 0)
+                "round: missing radius" to Coordinates(0, 0),
+                "Square: missing side" to Coordinates(0, 0)
             ),
             errors[0].relatedAt()
         )
@@ -426,24 +448,27 @@ class UnionListingsTest : JsonSchemaTest {
         )
         assertEquals(
             listOf(
-                "Value matches none of these sub-schemas:" to Coordinates(0, 0),
-                "A: Missing required properties: id" to Coordinates(0, 0),
-                "B: Missing required properties: x" to Coordinates(0, 0)
+                "A: missing id" to Coordinates(0, 0),
+                "B: missing x" to Coordinates(0, 0)
             ),
             errors.single().relatedAt()
         )
     }
 
-    /** An empty shape lacks a different pair of properties in each branch: its one error lists what each lacks. */
+    /**
+     * An empty shape lacks `kind` in every branch and a different property besides in each: its one error names `kind`
+     * where a missing property is reported, and lists what each branch lacks.
+     */
     @Test
-    fun testAnEmptyShapeListsWhatEachBranchLacks() {
+    fun testAnEmptyShapeNamesThePropertyEveryBranchLacks() {
         val errors = assertKsonSchemaErrorAtLocation(
             "shape: {}",
             shapes,
-            listOf(SCHEMA_ONE_OF_VALIDATION_FAILED),
+            listOf(SCHEMA_REQUIRED_PROPERTY_MISSING),
             listOf(Location(Coordinates(0, 7), Coordinates(0, 9), 7, 9))
         )
 
+        assertEquals("Missing required properties: kind", errors.single().message.toString())
         assertEquals(
             "Value matches none of these sub-schemas:\n" +
                 "- Circle:\n" +
@@ -453,6 +478,105 @@ class UnionListingsTest : JsonSchemaTest {
                 "- Tri:\n" +
                 "    - Missing required properties: kind, base (1:8)",
             errors.single().related.single().summary.toString()
+        )
+        assertEquals(
+            listOf(
+                "Circle: missing kind, radius" to Coordinates(0, 7),
+                "Square: missing kind, side" to Coordinates(0, 7),
+                "Tri: missing kind, base" to Coordinates(0, 7)
+            ),
+            errors.single().relatedAt()
+        )
+    }
+
+    /** Both branches lack `kind` and `version`, which `oneOf` and `anyOf` name in the first branch's order */
+    @Test
+    fun testEveryPropertyEachBranchLacksIsNamed() {
+        for (keyword in listOf("oneOf", "anyOf")) {
+            val errors = assertKsonSchemaErrors(
+                "{}",
+                """
+                    {"$keyword": [
+                      {"title": "A", "required": ["kind", "a", "version"]},
+                      {"title": "B", "required": ["version", "b", "kind"]}
+                    ]}
+                """.trimIndent(),
+                listOf(SCHEMA_REQUIRED_PROPERTY_MISSING),
+                keyword
+            )
+
+            assertEquals("Missing required properties: kind, version", errors.single().message.toString(), keyword)
+            assertListings(errors.single(), SCHEMA_SUB_SCHEMA_ERRORS)
+        }
+    }
+
+    /** A union whose own schema requires the `kind` every branch lacks reports it once, explained by the listing */
+    @Test
+    fun testAPropertyTheUnionsSchemaAndEveryBranchRequireIsOneError() {
+        val errors = assertKsonSchemaErrors(
+            "{}",
+            """
+                {"title": "Shape", "required": ["kind"], "oneOf": [
+                  {"title": "Circle", "required": ["kind", "radius"]},
+                  {"title": "Square", "required": ["kind", "side"]}
+                ]}
+            """.trimIndent(),
+            listOf(SCHEMA_REQUIRED_PROPERTY_MISSING)
+        )
+
+        assertEquals("Missing required properties in Shape: kind", errors.single().message.toString())
+        assertEquals(
+            listOf(
+                "Circle: missing kind, radius" to Coordinates(0, 0),
+                "Square: missing kind, side" to Coordinates(0, 0)
+            ),
+            errors.single().relatedAt()
+        )
+    }
+
+    /** What every branch requires of the value of `size` is not what the union's value lacks, so it is not named */
+    @Test
+    fun testAPropertyEveryBranchRequiresOfAPropertysValueIsNotNamed() {
+        val errors = assertKsonSchemaErrors(
+            "size: {}",
+            """
+                {"oneOf": [
+                  {"title": "A", "properties": {"size": {"required": ["width", "depth"]}}},
+                  {"title": "B", "properties": {"size": {"required": ["width", "height"]}}}
+                ]}
+            """.trimIndent(),
+            listOf(SCHEMA_ONE_OF_VALIDATION_FAILED)
+        )
+
+        assertEquals(
+            listOf(
+                "A: size lacks width, depth" to Coordinates(0, 0),
+                "B: size lacks width, height" to Coordinates(0, 0)
+            ),
+            errors.single().relatedAt()
+        )
+    }
+
+    /** A's name with a line break is one property, not `foo` and `bar`, and A's line keeps it whole */
+    @Test
+    fun testANameWithALineBreakIsOneProperty() {
+        val errors = assertKsonSchemaErrors(
+            "{}",
+            """
+                {"oneOf": [
+                  {"title": "A", "required": ["foo\nbar", "a"]},
+                  {"title": "B", "required": ["foo", "bar"]}
+                ]}
+            """.trimIndent(),
+            listOf(SCHEMA_ONE_OF_VALIDATION_FAILED)
+        )
+
+        assertEquals(
+            listOf(
+                "A: missing foo\nbar, a" to Coordinates(0, 0),
+                "B: missing foo, bar" to Coordinates(0, 0)
+            ),
+            errors.single().relatedAt()
         )
     }
 
@@ -485,12 +609,12 @@ class UnionListingsTest : JsonSchemaTest {
         assertListings(errors[0])
         assertEquals(
             listOf(
-                "Value matches none of these sub-schemas:" to Coordinates(0, 0),
                 "Described: no errors beyond those reported separately" to Coordinates(0, 0),
-                "Required: Missing required properties: required_prop" to Coordinates(0, 0)
+                "Required: missing required_prop" to Coordinates(0, 0)
             ),
             errors[1].relatedAt()
         )
+        assertEquals(listOf(Coordinates(1, 4), Coordinates(8, 4)), errors[1].relatedInSchema())
     }
 
     /** A branch's own failed union is listed by its no-match error, followed by that union's listing. */
@@ -522,12 +646,10 @@ class UnionListingsTest : JsonSchemaTest {
 
         assertEquals(
             listOf(
-                "Value matches none of these sub-schemas:" to Coordinates(0, 0),
-                "P: Missing required properties: p" to Coordinates(0, 0),
+                "P: missing p" to Coordinates(0, 0),
                 "Q: Value must match exactly one of the specified schemas" to Coordinates(0, 0),
-                "Q: Value matches none of these sub-schemas:" to Coordinates(0, 0),
-                "Q: Q1: Property 'z': Expected one of: string, but got: integer" to Coordinates(0, 3),
-                "Q: Q2: Property 'z': Expected one of: boolean, but got: integer" to Coordinates(0, 3)
+                "Q: Q1: Property 'z': Expected one of: string, but got: integer (1:4)" to Coordinates(0, 0),
+                "Q: Q2: Property 'z': Expected one of: boolean, but got: integer (1:4)" to Coordinates(0, 0)
             ),
             errors[0].relatedAt()
         )
@@ -566,12 +688,10 @@ class UnionListingsTest : JsonSchemaTest {
         )
         assertEquals(
             listOf(
-                "Value matches none of these sub-schemas:" to Coordinates(0, 0),
-                "P: Missing required properties: p" to Coordinates(0, 0),
+                "P: missing p" to Coordinates(0, 0),
                 "Q: Value must match exactly one of the specified schemas" to Coordinates(0, 0),
-                "Q: Value matches none of these sub-schemas:" to Coordinates(0, 0),
-                "Q: Q1: Additional property 'z' is not allowed. Allowed properties: a" to Coordinates(0, 0),
-                "Q: Q2: Additional property 'z' is not allowed. Allowed properties: b" to Coordinates(0, 0)
+                "Q: Q1: 'z' is not allowed" to Coordinates(0, 0),
+                "Q: Q2: 'z' is not allowed" to Coordinates(0, 0)
             ),
             errors[0].relatedAt()
         )
@@ -608,9 +728,8 @@ class UnionListingsTest : JsonSchemaTest {
 
         assertEquals(
             listOf(
-                "Value matches none of these sub-schemas:" to Coordinates(0, 0),
-                "A: Value must be exactly equal to \"A\"" to Coordinates(0, 6),
-                "B: Value must be exactly equal to \"B\"" to Coordinates(0, 6)
+                "A: kind must be \"A\"" to Coordinates(0, 0),
+                "B: kind must be \"B\"" to Coordinates(0, 0)
             ),
             errors[0].relatedAt()
         )
@@ -656,12 +775,9 @@ class UnionListingsTest : JsonSchemaTest {
         )
         assertEquals(
             listOf(
-                "Y: Value matches none of these sub-schemas:" to Coordinates(1, 6),
-                "Y: A: Value must be exactly equal to \"A\"" to Coordinates(1, 13),
-                "Y: B: Value must be exactly equal to \"B\"" to Coordinates(1, 13),
-                "Other sub-schemas tried:" to Coordinates(0, 0),
-                "Z: Value must be exactly equal to \"z\"" to Coordinates(0, 6),
-                "Z: Missing required properties: zz" to Coordinates(0, 0)
+                "Y: A: kind must be \"A\"" to Coordinates(1, 6),
+                "Y: B: kind must be \"B\"" to Coordinates(1, 6),
+                "Z: type must be \"z\"; missing zz" to Coordinates(0, 0)
             ),
             errors[0].relatedAt()
         )
@@ -697,7 +813,6 @@ class UnionListingsTest : JsonSchemaTest {
         )
         assertEquals(
             listOf(
-                "Value matches none of these sub-schemas:" to Coordinates(0, 4),
                 "N: Expected one of: number, but got: string" to Coordinates(0, 4),
                 "B: Expected one of: boolean, but got: string" to Coordinates(0, 4),
                 "N2: Expected one of: number, but got: string" to Coordinates(0, 4),
@@ -744,13 +859,10 @@ class UnionListingsTest : JsonSchemaTest {
         )
         assertEquals(
             listOf(
-                "L1a: L2a: Value matches none of these sub-schemas:" to Coordinates(0, 8),
                 "L1a: L2a: L3a: Expected one of: number, but got: string" to Coordinates(0, 8),
                 "L1a: L2a: L3b: Expected one of: boolean, but got: string" to Coordinates(0, 8),
-                "L1a: Other sub-schemas tried:" to Coordinates(0, 3),
-                "L1a: L2b: Missing required properties: q" to Coordinates(0, 3),
-                "Other sub-schemas tried:" to Coordinates(0, 0),
-                "L1b: Missing required properties: r" to Coordinates(0, 0)
+                "L1a: L2b: missing q" to Coordinates(0, 3),
+                "L1b: missing r" to Coordinates(0, 0)
             ),
             errors[0].relatedAt()
         )
@@ -791,12 +903,8 @@ class UnionListingsTest : JsonSchemaTest {
         )
         assertEquals(
             listOf(
-                "O1: Other sub-schemas tried:" to Coordinates(2, 2),
-                "O1: I2: Value must be exactly equal to \"i2\"" to Coordinates(2, 5),
-                "O1: I2: Missing required properties: need2" to Coordinates(2, 2),
-                "Other sub-schemas tried:" to Coordinates(0, 0),
-                "O2: Value must be exactly equal to \"o2\"" to Coordinates(0, 6),
-                "O2: Missing required properties: other" to Coordinates(0, 0)
+                "O1: I2: t must be \"i2\"; missing need2" to Coordinates(2, 2),
+                "O2: kind must be \"o2\"; missing other" to Coordinates(0, 0)
             ),
             errors[0].relatedAt()
         )
@@ -804,7 +912,7 @@ class UnionListingsTest : JsonSchemaTest {
 
     /**
      * Both untitled outer branches reject `kind: Z`, and each explains it with a union of its own.  Both listings
-     * stay, each naming its branch, and what reads the same at the same place is one related message.
+     * stay, each naming its branch, and lines that read the same stay apart where their branches are declared apart.
      */
     @Test
     fun testBranchesThatExplainASharedErrorDifferentlyKeepBothListings() {
@@ -842,10 +950,10 @@ class UnionListingsTest : JsonSchemaTest {
         )
         assertEquals(
             listOf(
-                "JSON Object Schema: Value matches none of these sub-schemas:" to Coordinates(0, 6),
-                "JSON Object Schema: A: Value must be exactly equal to \"A\"" to Coordinates(0, 13),
-                "JSON Object Schema: B: Value must be exactly equal to \"B\"" to Coordinates(0, 13),
-                "JSON Object Schema: B: Missing required properties: extra" to Coordinates(0, 6)
+                "JSON Object Schema: A: kind must be \"A\"" to Coordinates(0, 6),
+                "JSON Object Schema: B: kind must be \"B\"" to Coordinates(0, 6),
+                "JSON Object Schema: A: kind must be \"A\"" to Coordinates(0, 6),
+                "JSON Object Schema: B: kind must be \"B\"; missing extra" to Coordinates(0, 6)
             ),
             errors[0].relatedAt()
         )
@@ -883,5 +991,59 @@ class UnionListingsTest : JsonSchemaTest {
             errors[0].message.toString()
         )
         assertListings(errors[0], SCHEMA_SUB_SCHEMA_ERRORS)
+    }
+
+    /** A short nested object is the property's, not the union's value: its line names the property it is in */
+    @Test
+    fun testAnErrorInAPropertysObjectNamesTheProperty() {
+        val errors = assertKsonSchemaErrors(
+            "kind: x\nsize: {}",
+            """
+                {
+                  "oneOf": [
+                    {"title": "A", "properties": {"kind": {"const": "a"}, "size": {"required": ["width"]}}},
+                    {"title": "B", "properties": {"kind": {"enum": ["b", "c"]}}}
+                  ]
+                }
+            """.trimIndent(),
+            listOf(SCHEMA_ENUM_VALUE_NOT_ALLOWED)
+        )
+
+        assertEquals(
+            listOf(
+                "A: kind must be \"a\"; size lacks width" to Coordinates(0, 0),
+                "B: kind must be one of \"b\", \"c\"" to Coordinates(0, 0)
+            ),
+            errors.single().relatedAt()
+        )
+    }
+
+    /**
+     * A branch is pointed at where it is declared in the schema being applied, also when it has no errors left, and a
+     * `$ref` to a boolean schema or to another document at the `$ref` itself
+     */
+    @Test
+    fun testEachLineIsAtItsBranchInTheSchema() {
+        val errors = assertKsonSchemaErrors(
+            "kind: circel",
+            $$"""
+                {
+                  "oneOf": [
+                    {"title": "Described", "required": ["side"]},
+                    {"$ref": "#/definitions/never"},
+                    {"$ref": "https://example.com/other.json"}
+                  ],
+                  "definitions": {"never": false}
+                }
+            """.trimIndent(),
+            listOf(SCHEMA_ONE_OF_VALIDATION_FAILED),
+            externalSchemaSources =
+                mapOf("https://example.com/other.json" to """{"title": "Other", "required": ["x"]}""")
+        )
+
+        assertEquals(
+            listOf(Coordinates(2, 4), Coordinates(3, 4), Coordinates(4, 4)),
+            errors.single().relatedInSchema()
+        )
     }
 }

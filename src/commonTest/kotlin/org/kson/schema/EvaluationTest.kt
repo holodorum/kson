@@ -4,6 +4,7 @@ import org.kson.KsonCore
 import org.kson.parser.LoggedMessage
 import org.kson.parser.MessageSink
 import org.kson.parser.messages.MessageType
+import org.kson.parser.messages.asListArg
 import org.kson.value.EmbedBlock
 import org.kson.value.KsonList
 import org.kson.value.KsonObject
@@ -242,7 +243,7 @@ class EvaluationTest {
         assertEquals("a", dependency.requiredBy.propName.value)
         assertEquals(
             listOf(
-                MessageType.SCHEMA_REQUIRED_PROPERTY_MISSING.create("b", ""),
+                MessageType.SCHEMA_REQUIRED_PROPERTY_MISSING.create(listOf("b").asListArg(), ""),
                 MessageType.SCHEMA_OBJECT_TOO_MANY_PROPERTIES.create("0", "1")
             ).map { MessageType.SCHEMA_DEPENDENCIES_SCHEMA_ERROR.create("a", it.toString()) },
             MessageSink().also { evaluation.report(it) }.loggedMessages().map { it.message }

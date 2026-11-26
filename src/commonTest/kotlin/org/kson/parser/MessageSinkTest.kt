@@ -53,8 +53,9 @@ class MessageSinkTest {
         assertEquals("Error:1.1 - 1.2, ${explained.fullText()}", LoggedMessage.print(listOf(explained)))
     }
 
+    /** A reader that shows related messages beside the message sees what each listing lists, without its heading */
     @Test
-    fun testRelatedMessagesGiveEachListingsHeadingAtItsValueAndRepeatNothing() {
+    fun testRelatedMessagesGiveEachListingsEntriesWithItsPathAndRepeatNothing() {
         val explained = LoggedMessage(
             here,
             MessageType.SCHEMA_FALSE_SCHEMA_ERROR.create(),
@@ -63,12 +64,26 @@ class MessageSinkTest {
 
         assertEquals(
             listOf(
-                RelatedMessage(there, "Value matches none of these sub-schemas:"),
                 RelatedMessage(there, "A: Value must be exactly equal to \"a\""),
-                RelatedMessage(there, "Outer: Value matches none of these sub-schemas:"),
                 RelatedMessage(there, "Outer: A: Value must be exactly equal to \"a\"")
             ),
             explained.relatedMessages()
+        )
+    }
+
+    @Test
+    fun testAnEntryKeepsWhereItsSchemaIsWhenNamedAfterItsPath() {
+        val inSchema = Location(Coordinates(5, 2), Coordinates(7, 3), 40, 60)
+        val branchListing = RelatedMessages(
+            there,
+            MessageType.SCHEMA_SUB_SCHEMA_ERRORS.create("- A:\n    - Value must be exactly equal to \"a\" (2:1)"),
+            listOf(RelatedMessage(there, "A: Value must be exactly equal to \"a\"", inSchema))
+        )
+
+        assertEquals(
+            listOf(RelatedMessage(there, "Outer: A: Value must be exactly equal to \"a\"", inSchema)),
+            LoggedMessage(here, MessageType.SCHEMA_FALSE_SCHEMA_ERROR.create(), listOf(branchListing.foundIn("Outer")))
+                .relatedMessages()
         )
     }
 }

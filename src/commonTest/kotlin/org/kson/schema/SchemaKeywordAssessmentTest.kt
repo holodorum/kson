@@ -2,6 +2,7 @@ package org.kson.schema
 
 import org.kson.parser.MessageSink
 import org.kson.parser.messages.MessageType
+import org.kson.parser.messages.asListArg
 import org.kson.schema.DecisionTestSupport.condition
 import org.kson.schema.DecisionTestSupport.rulesOutBranch
 import org.kson.schema.DecisionTestSupport.schema
@@ -35,7 +36,13 @@ class SchemaKeywordAssessmentTest {
         Failure("pattern: '^a'", "b", MessageType.SCHEMA_STRING_PATTERN_MISMATCH, listOf("^a")),
         Failure("const: 2", "1", MessageType.SCHEMA_VALUE_NOT_EQUAL_TO_CONST, listOf("2")),
         Failure("enum: [1, 2]", "3", MessageType.SCHEMA_ENUM_VALUE_NOT_ALLOWED, listOf("1, 2")),
-        Failure("required: [a, b]", "{}", MessageType.SCHEMA_REQUIRED_PROPERTY_MISSING, listOf("a, b", ""), incomplete = true),
+        Failure(
+            "required: [a, b]",
+            "{}",
+            MessageType.SCHEMA_REQUIRED_PROPERTY_MISSING,
+            listOf(listOf("a", "b").asListArg(), ""),
+            incomplete = true
+        ),
         Failure("minProperties: 1", "{}", MessageType.SCHEMA_OBJECT_TOO_FEW_PROPERTIES, listOf("1", "0"), incomplete = true),
         Failure("maxProperties: 0", "{ a: 1 }", MessageType.SCHEMA_OBJECT_TOO_MANY_PROPERTIES, listOf("0", "1")),
         Failure("minItems: 1", "[]", MessageType.SCHEMA_ARRAY_TOO_SHORT, listOf("1", "0"), incomplete = true),
