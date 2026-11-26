@@ -913,7 +913,7 @@ class OneOfDiscriminatedUnionTest : JsonSchemaTest {
             listOf(SCHEMA_REQUIRED_PROPERTY_MISSING)
         )
 
-        assertEquals("Missing required properties: needs_fast", errors[0].message.toString())
+        assertEquals("Missing required properties in Fast: needs_fast", errors[0].message.toString())
         assertListings(errors[0], SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
     }
 
@@ -925,7 +925,7 @@ class OneOfDiscriminatedUnionTest : JsonSchemaTest {
             listOf(SCHEMA_REQUIRED_PROPERTY_MISSING)
         )
 
-        assertEquals("Missing required properties: needs_other", errors[0].message.toString())
+        assertEquals("Missing required properties in Other: needs_other", errors[0].message.toString())
         assertListings(errors[0], SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
     }
 
@@ -937,7 +937,7 @@ class OneOfDiscriminatedUnionTest : JsonSchemaTest {
             listOf(SCHEMA_REQUIRED_PROPERTY_MISSING)
         )
 
-        assertEquals("Missing required properties: needs_pinned", errors[0].message.toString())
+        assertEquals("Missing required properties in Pinned: needs_pinned", errors[0].message.toString())
         assertListings(errors[0], SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
     }
 

@@ -86,11 +86,11 @@ class UnionListingsTest : JsonSchemaTest {
                 "    - Value must be exactly equal to \"circle\" (2:9)\n" +
                 "- Square:\n" +
                 "    - Value must be exactly equal to \"square\" (2:9)\n" +
-                "    - Additional property 'radius' is not allowed in Square. Allowed properties: kind, side (3:3)\n" +
+                "    - Additional property 'radius' is not allowed. Allowed properties: kind, side (3:3)\n" +
                 "    - Missing required properties: side (2:3)\n" +
                 "- Tri:\n" +
                 "    - Value must be exactly equal to \"tri\" (2:9)\n" +
-                "    - Additional property 'radius' is not allowed in Tri. Allowed properties: kind, base (3:3)\n" +
+                "    - Additional property 'radius' is not allowed. Allowed properties: kind, base (3:3)\n" +
                 "    - Missing required properties: base (2:3)",
             errors[0].related.single().summary.toString()
         )
@@ -99,11 +99,11 @@ class UnionListingsTest : JsonSchemaTest {
                 "Value matches none of these sub-schemas:" to Coordinates(1, 2),
                 "Circle: Value must be exactly equal to \"circle\"" to Coordinates(1, 8),
                 "Square: Value must be exactly equal to \"square\"" to Coordinates(1, 8),
-                "Square: Additional property 'radius' is not allowed in Square. Allowed properties: kind, side" to
+                "Square: Additional property 'radius' is not allowed. Allowed properties: kind, side" to
                     Coordinates(2, 2),
                 "Square: Missing required properties: side" to Coordinates(1, 2),
                 "Tri: Value must be exactly equal to \"tri\"" to Coordinates(1, 8),
-                "Tri: Additional property 'radius' is not allowed in Tri. Allowed properties: kind, base" to
+                "Tri: Additional property 'radius' is not allowed. Allowed properties: kind, base" to
                     Coordinates(2, 2),
                 "Tri: Missing required properties: base" to Coordinates(1, 2)
             ),
@@ -135,20 +135,325 @@ class UnionListingsTest : JsonSchemaTest {
             "Additional property 'radiuss' is not allowed in Circle. Allowed properties: kind, radius",
             errors[0].message.toString()
         )
-        assertEquals("Missing required properties: radius", errors[1].message.toString())
+        assertEquals("Missing required properties in Circle: radius", errors[1].message.toString())
         assertEquals(
             "Other sub-schemas tried:\n" +
                 "- Square:\n" +
                 "    - Value must be exactly equal to \"square\" (2:9)\n" +
-                "    - Additional property 'radiuss' is not allowed in Square. Allowed properties: kind, side (3:3)\n" +
+                "    - Additional property 'radiuss' is not allowed. Allowed properties: kind, side (3:3)\n" +
                 "    - Missing required properties: side (2:3)\n" +
                 "- Tri:\n" +
                 "    - Value must be exactly equal to \"tri\" (2:9)\n" +
-                "    - Additional property 'radiuss' is not allowed in Tri. Allowed properties: kind, base (3:3)\n" +
+                "    - Additional property 'radiuss' is not allowed. Allowed properties: kind, base (3:3)\n" +
                 "    - Missing required properties: base (2:3)",
             errors[0].related.single().summary.toString()
         )
         assertListings(errors[1])
+    }
+
+    /** Only a title equal to the branch's label is left out: other schemas', and under a description, stay. */
+    @Test
+    fun testAListingNamesEachBranchOnce() {
+        val errors = assertKsonSchemaErrors(
+            """
+                kind: x
+                extra: 1
+                size:
+                  depth: 2
+            """.trimIndent(),
+            $$"""
+                {
+                  "oneOf": [
+                    {"title": "Square", "additionalProperties": false, "properties": {"kind": {}, "size": {}}},
+                    {"title": "Tri", "description": "pointy", "additionalProperties": false,
+                      "properties": {"kind": {}, "size": {}}},
+                    {"title": "Box", "properties": {"kind": {},
+                      "size": {"title": "Size", "additionalProperties": false, "properties": {"width": {}}}}},
+                    {"title": "Ring", "allOf": [{"$ref": "#/definitions/closed"}]}
+                  ],
+                  "definitions": {
+                    "closed": {"title": "Closed", "additionalProperties": false, "properties": {"kind": {}, "size": {}}}
+                  }
+                }
+            """.trimIndent(),
+            listOf(SCHEMA_ONE_OF_VALIDATION_FAILED)
+        )
+
+        assertEquals(
+            "Value matches none of these sub-schemas:\n" +
+                "- Square:\n" +
+                "    - Additional property 'extra' is not allowed. Allowed properties: kind, size (2:1)\n" +
+                "- pointy:\n" +
+                "    - Additional property 'extra' is not allowed in Tri. Allowed properties: kind, size (2:1)\n" +
+                "- Box:\n" +
+                "    - Additional property 'depth' is not allowed in Size. Allowed properties: width (4:3)\n" +
+                "- Ring:\n" +
+                "    - Additional property 'extra' is not allowed in Closed. Allowed properties: kind, size (2:1)",
+            errors[0].related.single().summary.toString()
+        )
+        assertEquals(
+            listOf(
+                "Value matches none of these sub-schemas:" to Coordinates(0, 0),
+                "Square: Additional property 'extra' is not allowed. Allowed properties: kind, size" to Coordinates(1, 0),
+                "pointy: Additional property 'extra' is not allowed in Tri. Allowed properties: kind, size" to
+                    Coordinates(1, 0),
+                "Box: Additional property 'depth' is not allowed in Size. Allowed properties: width" to Coordinates(3, 2),
+                "Ring: Additional property 'extra' is not allowed in Closed. Allowed properties: kind, size" to
+                    Coordinates(1, 0)
+            ),
+            errors[0].relatedAt()
+        )
+    }
+
+    /** Each error both branches log is reported once: without a title where their titles differ. */
+    @Test
+    fun testBranchesShareAnErrorThatDiffersOnlyByTheirTitles() {
+        val errors = assertKsonSchemaErrors(
+            """
+                extra: 1
+                size:
+                  depth: 2
+            """.trimIndent(),
+            $$"""
+                {
+                  "oneOf": [
+                    {"title": "Square", "additionalProperties": false,
+                      "properties": {"kind": {"const": "square"}, "size": {"$ref": "#/definitions/size"}}},
+                    {"title": "Tri", "additionalProperties": false,
+                      "properties": {"kind": {"const": "tri"}, "size": {"$ref": "#/definitions/size"}}}
+                  ],
+                  "definitions": {
+                    "size": {"title": "Size", "additionalProperties": false, "properties": {"width": {}}}
+                  }
+                }
+            """.trimIndent(),
+            listOf(SCHEMA_ADDITIONAL_PROPERTIES_NOT_ALLOWED, SCHEMA_ADDITIONAL_PROPERTIES_NOT_ALLOWED)
+        )
+
+        assertEquals(
+            listOf(
+                "Additional property 'depth' is not allowed in Size. Allowed properties: width",
+                "Additional property 'extra' is not allowed. Allowed properties: kind, size"
+            ),
+            errors.map { it.message.toString() }
+        )
+        errors.forEach { assertListings(it) }
+    }
+
+    /** Branches listed by their descriptions share an error that differs only by their titles. */
+    @Test
+    fun testDescribedBranchesShareAnErrorThatDiffersOnlyByTheirTitles() {
+        val errors = assertKsonSchemaErrors(
+            "extra: 1",
+            """
+                {"oneOf": [
+                  {"title": "A", "description": "first", "additionalProperties": false,
+                    "properties": {"kind": {}, "size": {}}},
+                  {"title": "B", "description": "second", "additionalProperties": false,
+                    "properties": {"kind": {}, "size": {}}}
+                ]}
+            """.trimIndent(),
+            listOf(SCHEMA_ADDITIONAL_PROPERTIES_NOT_ALLOWED)
+        )
+
+        assertEquals(
+            "Additional property 'extra' is not allowed. Allowed properties: kind, size",
+            errors.single().message.toString()
+        )
+        assertListings(errors.single())
+    }
+
+    /** A branch titled `Size` and one that reaches a schema titled `Size` share an error that keeps that title. */
+    @Test
+    fun testAnErrorThatReadsTheSameInEachBranchKeepsItsTitle() {
+        val errors = assertKsonSchemaErrors(
+            "x: 1",
+            $$"""
+                {
+                  "oneOf": [
+                    {"title": "Size", "additionalProperties": false, "properties": {"k": {}}},
+                    {"title": "Box", "allOf": [{"$ref": "#/definitions/size"}]}
+                  ],
+                  "definitions": {
+                    "size": {"title": "Size", "additionalProperties": false, "properties": {"k": {}}}
+                  }
+                }
+            """.trimIndent(),
+            listOf(SCHEMA_ADDITIONAL_PROPERTIES_NOT_ALLOWED)
+        )
+
+        assertEquals("Additional property 'x' is not allowed in Size. Allowed properties: k", errors.single().message.toString())
+        assertListings(errors.single())
+    }
+
+    /** A branch whose two `additionalProperties: false` layers reject `z` lists the error once. */
+    @Test
+    fun testABranchListsAnErrorItsLayersRepeatOnce() {
+        val errors = assertKsonSchemaErrors(
+            "z: 1",
+            """
+                {"oneOf": [
+                  {"title": "A", "additionalProperties": false, "properties": {"k": {}},
+                    "allOf": [{"additionalProperties": false, "properties": {"k": {}}}]},
+                  {"title": "B", "required": ["x"], "properties": {"b": {}}}
+                ]}
+            """.trimIndent(),
+            listOf(SCHEMA_ONE_OF_VALIDATION_FAILED)
+        )
+
+        assertEquals(
+            "Value matches none of these sub-schemas:\n" +
+                "- A:\n" +
+                "    - Additional property 'z' is not allowed. Allowed properties: k (1:1)\n" +
+                "- B:\n" +
+                "    - Missing required properties: x (1:1)",
+            errors.single().related.single().summary.toString()
+        )
+        assertEquals(
+            listOf(
+                "Value matches none of these sub-schemas:" to Coordinates(0, 0),
+                "A: Additional property 'z' is not allowed. Allowed properties: k" to Coordinates(0, 0),
+                "B: Missing required properties: x" to Coordinates(0, 0)
+            ),
+            errors.single().relatedAt()
+        )
+    }
+
+    /** A `required` error leaves out a title equal to its branch's label, and keeps one under a description. */
+    @Test
+    fun testAListedRequiredErrorNamesItsBranchOnce() {
+        val errors = assertKsonSchemaErrors(
+            "{}",
+            """
+                {"oneOf": [
+                  {"title": "Circle", "description": "round", "required": ["radius"]},
+                  {"title": "Square", "required": ["side"]}
+                ]}
+            """.trimIndent(),
+            listOf(SCHEMA_ONE_OF_VALIDATION_FAILED)
+        )
+
+        assertEquals(
+            listOf(
+                "Value matches none of these sub-schemas:" to Coordinates(0, 0),
+                "round: Missing required properties in Circle: radius" to Coordinates(0, 0),
+                "Square: Missing required properties: side" to Coordinates(0, 0)
+            ),
+            errors[0].relatedAt()
+        )
+    }
+
+    /** Titled branches that both lack only `id` share one error without a title. */
+    @Test
+    fun testTitledBranchesThatLackTheSamePropertyShareOneError() {
+        val errors = assertKsonSchemaErrors(
+            "name: x",
+            """
+                {"oneOf": [
+                  {"title": "A", "required": ["id"], "properties": {"name": {}, "a": {}}},
+                  {"title": "B", "required": ["id"], "properties": {"name": {}, "b": {}}}
+                ]}
+            """.trimIndent(),
+            listOf(SCHEMA_REQUIRED_PROPERTY_MISSING)
+        )
+
+        assertEquals("Missing required properties: id", errors.single().message.toString())
+        assertListings(errors.single())
+    }
+
+    /** Branches listed by their descriptions share the `id` both lack, though each error names its own title. */
+    @Test
+    fun testDescribedBranchesThatLackTheSamePropertyShareOneError() {
+        val errors = assertKsonSchemaErrors(
+            "name: x",
+            """
+                {"oneOf": [
+                  {"title": "A", "description": "first", "required": ["id"], "properties": {"name": {}, "a": {}}},
+                  {"title": "B", "description": "second", "required": ["id"], "properties": {"name": {}, "b": {}}}
+                ]}
+            """.trimIndent(),
+            listOf(SCHEMA_REQUIRED_PROPERTY_MISSING)
+        )
+
+        assertEquals("Missing required properties: id", errors.single().message.toString())
+        assertListings(errors.single())
+    }
+
+    /** A `kind` one branch requires through a titled base and another requires itself is one shared error. */
+    @Test
+    fun testAnInheritedAndAnOwnRequiredErrorAreShared() {
+        val errors = assertKsonSchemaErrors(
+            "{}",
+            $$"""
+                {
+                  "oneOf": [
+                    {"title": "Circle", "allOf": [{"$ref": "#/definitions/shape"}]},
+                    {"title": "Square", "required": ["kind"]}
+                  ],
+                  "definitions": {
+                    "shape": {"title": "Shape", "required": ["kind"]}
+                  }
+                }
+            """.trimIndent(),
+            listOf(SCHEMA_REQUIRED_PROPERTY_MISSING)
+        )
+
+        assertEquals("Missing required properties: kind", errors.single().message.toString())
+        assertListings(errors.single())
+    }
+
+    /** A branch whose own `required` and an `allOf` member's both lack `id` lists it once. */
+    @Test
+    fun testABranchListsARequiredErrorItsLayersRepeatOnce() {
+        val errors = assertKsonSchemaErrors(
+            "q: 1",
+            """
+                {"oneOf": [
+                  {"title": "A", "required": ["id"], "allOf": [{"required": ["id"]}], "properties": {"a": {}}},
+                  {"title": "B", "required": ["x"], "properties": {"b": {}}}
+                ]}
+            """.trimIndent(),
+            listOf(SCHEMA_ONE_OF_VALIDATION_FAILED)
+        )
+
+        assertEquals(
+            "Value matches none of these sub-schemas:\n" +
+                "- A:\n" +
+                "    - Missing required properties: id (1:1)\n" +
+                "- B:\n" +
+                "    - Missing required properties: x (1:1)",
+            errors.single().related.single().summary.toString()
+        )
+        assertEquals(
+            listOf(
+                "Value matches none of these sub-schemas:" to Coordinates(0, 0),
+                "A: Missing required properties: id" to Coordinates(0, 0),
+                "B: Missing required properties: x" to Coordinates(0, 0)
+            ),
+            errors.single().relatedAt()
+        )
+    }
+
+    /** An empty shape lacks a different pair of properties in each branch: its one error lists what each lacks. */
+    @Test
+    fun testAnEmptyShapeListsWhatEachBranchLacks() {
+        val errors = assertKsonSchemaErrorAtLocation(
+            "shape: {}",
+            shapes,
+            listOf(SCHEMA_ONE_OF_VALIDATION_FAILED),
+            listOf(Location(Coordinates(0, 7), Coordinates(0, 9), 7, 9))
+        )
+
+        assertEquals(
+            "Value matches none of these sub-schemas:\n" +
+                "- Circle:\n" +
+                "    - Missing required properties: kind, radius (1:8)\n" +
+                "- Square:\n" +
+                "    - Missing required properties: kind, side (1:8)\n" +
+                "- Tri:\n" +
+                "    - Missing required properties: kind, base (1:8)",
+            errors.single().related.single().summary.toString()
+        )
     }
 
     /** The first branch fails only on the shared error, so it is named at the union's value. */
@@ -223,6 +528,50 @@ class UnionListingsTest : JsonSchemaTest {
                 "Q: Value matches none of these sub-schemas:" to Coordinates(0, 0),
                 "Q: Q1: Property 'z': Expected one of: string, but got: integer" to Coordinates(0, 3),
                 "Q: Q2: Property 'z': Expected one of: boolean, but got: integer" to Coordinates(0, 3)
+            ),
+            errors[0].relatedAt()
+        )
+    }
+
+    /** A nested listing names each of its branches once, after the outer branch it was found in. */
+    @Test
+    fun testANestedListingNamesEachOfItsBranchesOnce() {
+        val errors = assertKsonSchemaErrors(
+            "z: 1",
+            """
+                {"oneOf": [
+                  {"title": "P", "required": ["p"]},
+                  {"title": "Q", "oneOf": [
+                    {"title": "Q1", "additionalProperties": false, "properties": {"a": {}}},
+                    {"title": "Q2", "additionalProperties": false, "properties": {"b": {}}}
+                  ]}
+                ]}
+            """.trimIndent(),
+            listOf(SCHEMA_ONE_OF_VALIDATION_FAILED)
+        )
+
+        assertEquals(
+            "Value must match exactly one of the specified schemas\n" +
+                "Value matches none of these sub-schemas: (1:1)\n" +
+                "- P:\n" +
+                "    - Missing required properties: p (1:1)\n" +
+                "- Q:\n" +
+                "    - Value must match exactly one of the specified schemas (1:1)\n" +
+                "      Value matches none of these sub-schemas: (1:1)\n" +
+                "      - Q1:\n" +
+                "          - Additional property 'z' is not allowed. Allowed properties: a (1:1)\n" +
+                "      - Q2:\n" +
+                "          - Additional property 'z' is not allowed. Allowed properties: b (1:1)",
+            errors[0].fullText()
+        )
+        assertEquals(
+            listOf(
+                "Value matches none of these sub-schemas:" to Coordinates(0, 0),
+                "P: Missing required properties: p" to Coordinates(0, 0),
+                "Q: Value must match exactly one of the specified schemas" to Coordinates(0, 0),
+                "Q: Value matches none of these sub-schemas:" to Coordinates(0, 0),
+                "Q: Q1: Additional property 'z' is not allowed. Allowed properties: a" to Coordinates(0, 0),
+                "Q: Q2: Additional property 'z' is not allowed. Allowed properties: b" to Coordinates(0, 0)
             ),
             errors[0].relatedAt()
         )
@@ -429,7 +778,7 @@ class UnionListingsTest : JsonSchemaTest {
         )
 
         assertEquals(
-            "Missing required properties: need1\n" +
+            "Missing required properties in I1: need1\n" +
                 "O1: Other sub-schemas tried: (3:3)\n" +
                 "- I2:\n" +
                 "    - Value must be exactly equal to \"i2\" (3:6)\n" +

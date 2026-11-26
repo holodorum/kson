@@ -8,6 +8,8 @@ import org.kson.parser.RelatedMessages
 import org.kson.parser.messages.MessageType
 import org.kson.parser.messages.MessageType.SCHEMA_SUB_SCHEMA_ERROR
 import org.kson.parser.messages.MessageType.SCHEMA_SUB_SCHEMA_NO_FURTHER_ERRORS
+import org.kson.parser.messages.schemaTitle
+import org.kson.parser.messages.withoutSchemaTitle
 import org.kson.parser.positionInText
 
 internal class LabelledMessageSink(val label: String, val messageSink: MessageSink)
@@ -16,7 +18,9 @@ internal class LabelledMessageSink(val label: String, val messageSink: MessageSi
  * Lists under [heading] the errors that each of [subSchemas] logged and that are not among [reportedSeparately].  The
  * listing is about the value at [anchor], and its summary renders the errors as [subSchemaErrorSummary] does.  Each
  * entry names an error after the sub-schema that logged it, and the messages of the listings that explain an error
- * follow it.  A sub-schema with no error left gets an entry at [anchor] that says so.
+ * follow it.  An error that names its schema by the sub-schema's label leaves that title out, in its entry and in the
+ * summary, so that the listing names the sub-schema once, and errors that then read the same are listed once.  A
+ * sub-schema with no error left gets an entry at [anchor] that says so.
  */
 internal fun subSchemaErrors(
     heading: MessageType,
@@ -25,6 +29,7 @@ internal fun subSchemaErrors(
     reportedSeparately: Set<LoggedMessage> = emptySet()
 ): RelatedMessages {
     val remaining = remainingErrors(subSchemas, reportedSeparately)
+        .map { (label, errors) -> label to errors.underLabel(label) }
     val entries = remaining.flatMap { (label, errors) ->
         if (errors.isEmpty()) {
             listOf(RelatedMessage(anchor, SCHEMA_SUB_SCHEMA_NO_FURTHER_ERRORS.create(label).toString()))
@@ -67,3 +72,11 @@ private fun bullets(remaining: List<Pair<String, List<LoggedMessage>>>): String 
             }
         }
     }
+
+/** Returns this error as a listing names it under the label [label] of the sub-schema that logged it */
+private fun LoggedMessage.underLabel(label: String): LoggedMessage =
+    if (message.schemaTitle == label) copy(message = message.withoutSchemaTitle()) else this
+
+/** Returns these errors as a listing names them under [label], each once */
+private fun List<LoggedMessage>.underLabel(label: String): List<LoggedMessage> =
+    MessageSink().also { sink -> forEach { sink.log(it.underLabel(label)) } }.loggedMessages()

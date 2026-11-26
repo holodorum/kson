@@ -40,7 +40,7 @@ class UnionNarrowingHidesNothingTest : JsonSchemaTest {
             listOf(SCHEMA_REQUIRED_PROPERTY_MISSING)
         )
 
-        assertEquals("Missing required properties: needs_pinned", errors[0].message.toString())
+        assertEquals("Missing required properties in Pinned: needs_pinned", errors[0].message.toString())
         assertEquals(
             "Other sub-schemas tried:\n" +
                 "- Other:\n" +
@@ -98,8 +98,8 @@ class UnionNarrowingHidesNothingTest : JsonSchemaTest {
         assertEquals(
             "Other sub-schemas tried:\n" +
                 "- ApiKeyAuth:\n" +
-                "    - Additional property 'clientId' is not allowed in ApiKeyAuth. Allowed properties: apiKey, location (1:1)\n" +
-                "    - Additional property 'grantType' is not allowed in ApiKeyAuth. Allowed properties: apiKey, location (2:1)\n" +
+                "    - Additional property 'clientId' is not allowed. Allowed properties: apiKey, location (1:1)\n" +
+                "    - Additional property 'grantType' is not allowed. Allowed properties: apiKey, location (2:1)\n" +
                 "    - Missing required properties: apiKey (1:1)",
             errors[0].related.single().summary.toString()
         )
@@ -271,7 +271,7 @@ class UnionNarrowingHidesNothingTest : JsonSchemaTest {
             listOf(SCHEMA_REQUIRED_PROPERTY_MISSING)
         )
 
-        assertEquals("Missing required properties: z", errors[0].message.toString())
+        assertEquals("Missing required properties in W: z", errors[0].message.toString())
         assertEquals(
             "Other sub-schemas tried:\n" +
                 "- A:\n" +

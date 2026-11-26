@@ -5,7 +5,10 @@ import org.kson.value.KsonString
 import org.kson.parser.LoggedMessage
 import org.kson.parser.messages.MessageType
 
-internal class RequiredValidator(internal val required: List<KsonString>) : JsonObjectValidator() {
+internal class RequiredValidator(
+    internal val required: List<KsonString>,
+    private val schemaTitle: String?
+) : JsonObjectValidator() {
     // a not-yet-typed required property is mere incompleteness, never a contradiction
     override val whenUnfinished = WhenUnfinished.REPAIRABLE
 
@@ -17,7 +20,7 @@ internal class RequiredValidator(internal val required: List<KsonString>) : Json
             listOf(
                 LoggedMessage(
                     node.location.trimToFirstLine(),
-                    MessageType.SCHEMA_REQUIRED_PROPERTY_MISSING.create(missingPropertyNames)
+                    MessageType.SCHEMA_REQUIRED_PROPERTY_MISSING.create(missingPropertyNames, schemaTitle ?: "")
                 )
             )
         } else {

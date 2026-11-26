@@ -260,10 +260,10 @@ describe('KSON Diagnostics', () => {
                 related(1, 2, 7, 'Value matches none of these sub-schemas:'),
                 related(1, 8, 14, 'Circle: Value must be exactly equal to "circle"'),
                 related(1, 8, 14, 'Square: Value must be exactly equal to "square"'),
-                related(2, 2, 8, "Square: Additional property 'radius' is not allowed in Square. Allowed properties: kind, side"),
+                related(2, 2, 8, "Square: Additional property 'radius' is not allowed. Allowed properties: kind, side"),
                 related(1, 2, 7, 'Square: Missing required properties: side'),
                 related(1, 8, 14, 'Tri: Value must be exactly equal to "tri"'),
-                related(2, 2, 8, "Tri: Additional property 'radius' is not allowed in Tri. Allowed properties: kind, base"),
+                related(2, 2, 8, "Tri: Additional property 'radius' is not allowed. Allowed properties: kind, base"),
                 related(1, 2, 7, 'Tri: Missing required properties: base')
             ]);
         });
@@ -282,11 +282,11 @@ describe('KSON Diagnostics', () => {
                 '    - Value must be exactly equal to "circle" (2:9)',
                 '- Square:',
                 '    - Value must be exactly equal to "square" (2:9)',
-                "    - Additional property 'radius' is not allowed in Square. Allowed properties: kind, side (3:3)",
+                "    - Additional property 'radius' is not allowed. Allowed properties: kind, side (3:3)",
                 '    - Missing required properties: side (2:3)',
                 '- Tri:',
                 '    - Value must be exactly equal to "tri" (2:9)',
-                "    - Additional property 'radius' is not allowed in Tri. Allowed properties: kind, base (3:3)",
+                "    - Additional property 'radius' is not allowed. Allowed properties: kind, base (3:3)",
                 '    - Missing required properties: base (2:3)'
             ].join('\n'));
         });

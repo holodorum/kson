@@ -383,15 +383,14 @@ enum class MessageType(
     },
     SCHEMA_ADDITIONAL_PROPERTIES_NOT_ALLOWED(MessageSeverity.ERROR) {
         override fun expectedArgs(): List<String> {
-            return listOf("Property Name", "Schema Title", "Allowed Properties", "Allowed Patterns")
+            return listOf("Property Name", SCHEMA_TITLE, "Allowed Properties", "Allowed Patterns")
         }
 
         override fun doFormat(parsedArgs: ParsedErrorArgs): String {
             val propertyName = parsedArgs.getArg("Property Name")
-            val schemaTitle = parsedArgs.getArg("Schema Title")
+            val schemaTitle = parsedArgs.getArg(SCHEMA_TITLE)
             val allowedProperties = parsedArgs.getArg("Allowed Properties")
             val allowedPatterns = parsedArgs.getArg("Allowed Patterns")
-            val suffix = if (schemaTitle.isNullOrEmpty()) "" else " in $schemaTitle"
             val hasNames = !allowedProperties.isNullOrEmpty()
             val hasPatterns = !allowedPatterns.isNullOrEmpty()
             val allowedSuffix = when {
@@ -400,7 +399,7 @@ enum class MessageType(
                 hasPatterns -> ". Property names must match $allowedPatterns"
                 else -> ""
             }
-            return "Additional property '$propertyName' is not allowed$suffix$allowedSuffix"
+            return "Additional property '$propertyName' is not allowed${inSchema(schemaTitle)}$allowedSuffix"
         }
     },
     SCHEMA_ADDITIONAL_PROPERTY_SCHEMA_MISMATCH(MessageSeverity.ERROR) {
@@ -599,12 +598,13 @@ enum class MessageType(
     },
     SCHEMA_REQUIRED_PROPERTY_MISSING(MessageSeverity.ERROR) {
         override fun expectedArgs(): List<String> {
-            return listOf("Missing Properties")
+            return listOf("Missing Properties", SCHEMA_TITLE)
         }
 
         override fun doFormat(parsedArgs: ParsedErrorArgs): String {
             val missingProperties = parsedArgs.getArg("Missing Properties")
-            return "Missing required properties: $missingProperties"
+            val schemaTitle = parsedArgs.getArg(SCHEMA_TITLE)
+            return "Missing required properties${inSchema(schemaTitle)}: $missingProperties"
         }
     },
     SCHEMA_STRING_ARRAY_ENTRY_ERROR(MessageSeverity.ERROR) {
@@ -1091,18 +1091,23 @@ enum class MessageType(
             )
         }
 
-        return MessageImpl(this, this.doFormat(ParsedErrorArgs(this, givenArgs)))
+        return MessageImpl(this, givenArgs)
     }
 
     /**
      * Data class for messages ensures that
      */
     data class MessageImpl(override val type: MessageType,
-                           private val renderedMessage: String) : Message {
+                           internal val args: List<String>) : Message {
+        private val renderedMessage = type.doFormat(ParsedErrorArgs(type, args))
+
         override fun toString(): String {
             return renderedMessage
         }
     }
+
+    /** The index of the [SCHEMA_TITLE] arg among [expectedArgs], or -1 if this type has none */
+    internal val schemaTitleIndex: Int get() = expectedArgs().indexOf(SCHEMA_TITLE)
 
     /**
      * The list of arguments this [MessageType] expects/requires to [create] a [Message], in the order they
@@ -1162,6 +1167,25 @@ internal const val UNQUOTED_STRING_START_RULE = "unquoted strings must start wit
  * its quotes---this tip teaches about that.
  */
 internal const val STRING_QUOTING_HINT = "If a string was intended, add quotes: $UNQUOTED_STRING_START_RULE"
+
+/**
+ * The arg that holds the title a message names its schema by.  A message names no schema where this arg is empty, as
+ * [withoutSchemaTitle] relies on.
+ */
+private const val SCHEMA_TITLE = "Schema Title"
+
+private fun inSchema(schemaTitle: String?): String = if (schemaTitle.isNullOrEmpty()) "" else " in $schemaTitle"
+
+/** Returns the title this message names its schema by, or null if it names none */
+internal val Message.schemaTitle: String?
+    get() = (this as? MessageType.MessageImpl)?.args?.getOrNull(type.schemaTitleIndex)?.ifEmpty { null }
+
+/** Returns this message without the title it names its schema by */
+internal fun Message.withoutSchemaTitle(): Message {
+    val message = this as? MessageType.MessageImpl ?: return this
+    if (schemaTitle == null) return this
+    return message.copy(args = message.args.toMutableList().apply { set(type.schemaTitleIndex, "") })
+}
 
 private fun renderArgList(args: List<String>, quote: String = "\"") = if (args.isEmpty()) {
     "[]"

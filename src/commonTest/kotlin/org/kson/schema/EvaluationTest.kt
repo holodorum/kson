@@ -268,7 +268,7 @@ class EvaluationTest {
         assertEquals("a", dependency.requiredBy.propName.value)
         assertEquals(
             listOf(
-                MessageType.SCHEMA_REQUIRED_PROPERTY_MISSING.create("b"),
+                MessageType.SCHEMA_REQUIRED_PROPERTY_MISSING.create("b", ""),
                 MessageType.SCHEMA_OBJECT_TOO_MANY_PROPERTIES.create("0", "1")
             ).map { MessageType.SCHEMA_DEPENDENCIES_SCHEMA_ERROR.create("a", it.toString()) },
             MessageSink().also { evaluation.report(it, ValidationMode.FULL) }.loggedMessages().map { it.message }
