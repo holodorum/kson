@@ -636,6 +636,70 @@ enum class MessageType(
             return if (subject == null) "missing $missingProperties" else "$subject lacks $missingProperties"
         }
     },
+
+    /** An `if` that holds only because the object lacks the properties it tests, given as a list (see [asListArg]) */
+    SCHEMA_IF_UNDECIDED(MessageSeverity.ERROR) {
+        override fun expectedArgs(): List<String> {
+            return listOf("Unset Properties")
+        }
+
+        override fun doFormat(parsedArgs: ParsedErrorArgs): String {
+            val unset = listArg(parsedArgs.getArg("Unset Properties"))
+            val (verb, pronoun) = if (unset.size > 1) "are" to "them" else "is" to "it"
+            return "${codeList(unset, "and")} $verb not set, and what is required here depends on $pronoun"
+        }
+    },
+
+    /**
+     * What each case of an undecided `if` requires (see [SCHEMA_IF_UNDECIDED]), as text: the properties it waits for and
+     * a line for each case, both lists (see [asListArg])
+     */
+    SCHEMA_IF_CASES(MessageSeverity.ERROR) {
+        override fun expectedArgs(): List<String> {
+            return listOf("Unset Properties", "Cases")
+        }
+
+        override fun doFormat(parsedArgs: ParsedErrorArgs): String {
+            val unset = listArg(parsedArgs.getArg("Unset Properties"))
+            val cases = listArg(parsedArgs.getArg("Cases"))
+            return "Depending on ${codeList(unset, "and")}:" + cases.joinToString("") { "\n- $it" }
+        }
+    },
+
+    /** A case of an `if` named by a property and the values it takes then, given as a list (see [asListArg]) */
+    SCHEMA_IF_CASE_VALUES(MessageSeverity.ERROR) {
+        override fun expectedArgs(): List<String> {
+            return listOf("Property", "Values")
+        }
+
+        override fun doFormat(parsedArgs: ParsedErrorArgs): String {
+            val property = parsedArgs.getArg("Property")
+            return "If `$property` is ${codeList(listArg(parsedArgs.getArg("Values")), "or")}"
+        }
+    },
+
+    /** The case of an `if` that its other cases leave */
+    SCHEMA_IF_CASE_OTHERWISE(MessageSeverity.ERROR) {
+        override fun expectedArgs(): List<String> {
+            return emptyList()
+        }
+
+        override fun doFormat(parsedArgs: ParsedErrorArgs): String {
+            return "Otherwise"
+        }
+    },
+
+    /** The case of an `if` while the properties it tests are unset, given as a list (see [asListArg]) */
+    SCHEMA_IF_CASE_WHILE_UNSET(MessageSeverity.ERROR) {
+        override fun expectedArgs(): List<String> {
+            return listOf("Unset Properties")
+        }
+
+        override fun doFormat(parsedArgs: ParsedErrorArgs): String {
+            val unset = listArg(parsedArgs.getArg("Unset Properties"))
+            return "While ${codeList(unset, "and")} ${if (unset.size > 1) "are" else "is"} not set"
+        }
+    },
     SCHEMA_STRING_ARRAY_ENTRY_ERROR(MessageSeverity.ERROR) {
         override fun expectedArgs(): List<String> {
             return listOf("Schema Property Name")
@@ -1232,6 +1296,13 @@ private fun listArg(arg: String?): List<String> = arg.orEmpty().split("\n").drop
 
 /** What [asListArg] writes for a backslash, `\\`, or a line break, `\n`, in an item */
 private val listItemEscape = Regex("""\\[\\n]""")
+
+/** [items] in backticks, listed as a sentence lists them, the last two joined by [conjunction]: `a`, `b` and `c` */
+private fun codeList(items: List<String>, conjunction: String): String {
+    val quoted = items.map { "`$it`" }
+    if (quoted.size < 2) return quoted.joinToString()
+    return "${quoted.dropLast(1).joinToString(", ")} $conjunction ${quoted.last()}"
+}
 
 /** Returns this message in short, or null if it has no short form (see [MessageType.doFormatBrief]) */
 internal fun Message.brief(subject: String?): String? = (this as? MessageType.MessageImpl)?.brief(subject)

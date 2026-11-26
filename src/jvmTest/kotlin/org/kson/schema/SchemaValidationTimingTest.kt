@@ -31,15 +31,16 @@ class SchemaValidationTimingTest {
     private fun compile(source: String): JsonSchema =
         assertNotNull(SchemaParser.parseSchemaRoot(IndexedSchemaDocuments(SchemaDocument(value(source))), MessageSink()))
 
-    /** Objects nested [depth] deep, each the `child` of the one around it */
-    private fun chain(depth: Int): KsonValue = value((1..depth).fold("{}") { inner, _ -> """{ "child": $inner }""" })
+    /** Objects nested [depth] deep around [leaf], each the `child` of the one around it */
+    private fun chain(depth: Int, leaf: String = "{}"): KsonValue =
+        value((1..depth).fold(leaf) { inner, _ -> """{ "child": $inner }""" })
 
     private fun validate(schema: JsonSchema, document: KsonValue): List<LoggedMessage> =
         MessageSink().also { schema.validate(document, it) }.loggedMessages()
 
-    /** The quickest of five times to validate a chain [depth] deep twenty times, once warmed up */
-    private fun timeToValidate(schema: JsonSchema, depth: Int): Duration {
-        val document = chain(depth)
+    /** The quickest of five times to validate a chain [depth] deep around [leaf] twenty times, once warmed up */
+    private fun timeToValidate(schema: JsonSchema, depth: Int, leaf: String = "{}"): Duration {
+        val document = chain(depth, leaf)
         repeat(3) { validate(schema, document) }
         return (1..5).minOf { measureTime { repeat(20) { validate(schema, document) } } }
     }
@@ -51,6 +52,30 @@ class SchemaValidationTimingTest {
             assertEquals(emptyList(), validate(schema, chain(16)), shape)
 
             val growth = timeToValidate(schema, 16) / timeToValidate(schema, 8)
+
+            assertTrue(growth < 16, "through $shape, twice the depth took $growth times as long")
+        }
+    }
+
+    /**
+     * At every level an `if` holds only because `kind` is absent, so its errors are reported as an undecided `if`'s:
+     * what `then` finds in the levels below is reported once, and saying what `else` requires reports nothing below
+     */
+    @Test
+    fun reportingAnUndecidedIfTakesTimeInProportionToTheDepthOfTheDocument() {
+        val undecided = $$""""properties": { "kind": { "enum": ["a", "b"] } }, "if": { "properties": { "kind": { "const": "a" } } }"""
+        val shapes = mapOf(
+            "then failing only below" to
+                $$"""{ $$undecided, "then": { "properties": { "child": { "$ref": "#" }, "leaf": { "type": "string" } } } }""",
+            "then failing itself, and else" to
+                $$"""{ $$undecided, "then": { "required": ["x"], "properties": { "child": { "$ref": "#" } } }, "else": $$recursing }"""
+        )
+        val leaf = """{ "leaf": 1 }"""
+        for ((shape, source) in shapes) {
+            val schema = compile(source)
+            assertTrue(validate(schema, chain(16, leaf)).isNotEmpty(), shape)
+
+            val growth = timeToValidate(schema, 16, leaf) / timeToValidate(schema, 8, leaf)
 
             assertTrue(growth < 16, "through $shape, twice the depth took $growth times as long")
         }

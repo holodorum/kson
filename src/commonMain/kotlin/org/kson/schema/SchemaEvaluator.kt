@@ -38,7 +38,7 @@ import org.kson.value.KsonValue
  *   decisions of the evaluations and [reportUnfinished] do.
  */
 internal class SchemaEvaluator(val authoring: List<AuthoringRegion> = emptyList()) {
-    /** The decisions about `$ref` targets read so far, created when first needed as validation reads none */
+    /** The decisions about `$ref` targets read so far, created when first needed as validation reads few */
     private var targetDecisions: HashMap<TargetQuestion, Decision>? = null
 
     /** The record of [schema] evaluated against [instance] */

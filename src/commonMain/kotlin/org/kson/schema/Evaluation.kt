@@ -89,7 +89,7 @@ private fun absentInput(schema: JsonSchema): Decision =
  * that validation may not need, such as an `anyOf` branch after one that passes, is evaluated when first read.
  *
  * [condition] and [branch] decide about a document that may not be finished, in which [evaluator] knows the regions
- * being typed.  Each is worked out when first read, and validation reads neither.
+ * being typed.  Each is worked out when first read, as validating the instance needs few of them.
  *
  * Outside core, a record is made by [SchemaNode.evaluate] and read for its [valid] and [condition] and through the
  * steps of the keywords that combine subschemas or choose among them: [union], [allOf], [conditional] and [ref].
@@ -352,15 +352,19 @@ internal class Properties(
         get() = rejected.isEmpty() && declared.all { it.valid } && patterned.all { it.valid } &&
             additional.all { it.evaluation.valid }
 
+    /** The declared properties the object doesn't have yet whose absence decides nothing (see [absentInput]) */
+    val unset: List<String>
+        get() = propertySchemas.mapNotNull { (name, schema) ->
+            name.takeIf { schema != null && name !in instance.propertyLookup && absentInput(schema) == Decision.UNDECIDED }
+        }
+
     override fun decision(question: Question, evaluation: Evaluation): Decision = Decision.all(sequence {
         // a property's name decides that `additionalProperties: false` rejects it, and typing its value can't
         // change that, though typing the name itself can
         for (failure in rejected) {
             yield(if (evaluation.evaluator.isTyped(failure.location)) Decision.UNDECIDED else Decision.NO_MATCH)
         }
-        for ((name, schema) in propertySchemas) {
-            if (schema != null && name !in instance.propertyLookup) yield(absentInput(schema))
-        }
+        if (unset.isNotEmpty()) yield(Decision.UNDECIDED)
         for (property in declared) yield(property.decision(question))
         for (property in patterned) yield(property.decision(question))
         for (property in additional) yield(property.evaluation.decision(question))

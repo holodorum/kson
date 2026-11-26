@@ -13,11 +13,13 @@ internal class RequiredValidator(
     // a not-yet-typed required property is mere incompleteness, never a contradiction
     override val whenUnfinished = WhenUnfinished.REPAIRABLE
 
+    /** The required properties that [node] lacks, in declared order */
+    fun missing(node: KsonObject): List<String> = required.map { it.value }.filter { it !in node.propertyMap }
+
     override fun objectFailures(node: KsonObject): List<LoggedMessage> {
-        val propertyNames = node.propertyMap.keys
-        val missingProperties = required.filter { !propertyNames.contains(it.value) }
+        val missingProperties = missing(node)
         return if (missingProperties.isNotEmpty()) {
-            val missingPropertyNames = missingProperties.map { it.value }.asListArg()
+            val missingPropertyNames = missingProperties.asListArg()
             listOf(
                 LoggedMessage(
                     node.location.trimToFirstLine(),
