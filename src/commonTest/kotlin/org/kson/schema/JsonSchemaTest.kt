@@ -7,6 +7,7 @@ import org.kson.parser.LoggedMessage
 import org.kson.parser.MessageSink
 import org.kson.parser.messages.MessageType
 import org.kson.validation.SourceContext
+import org.kson.validation.ValidationMode
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -33,6 +34,7 @@ interface JsonSchemaTest {
             ksonSource.trimIndent(),
             coreCompileConfig = CoreCompileConfig(schemaJson = jsonSchema, sourceContext = sourceContext)
         )
+        assertRecordPassesExactlyWhenItReportsNothing(jsonSchema, ksonSource, message)
         // accepted as valid if and only if we parsed without error
         val acceptedAsValid = parseResult.messages.isEmpty()
 
@@ -62,6 +64,7 @@ interface JsonSchemaTest {
             coreCompileConfig = CoreCompileConfig(schemaJson = jsonSchema, sourceContext = sourceContext)
         )
 
+        assertRecordPassesExactlyWhenItReportsNothing(jsonSchema, ksonSource, message)
         assertTrue(
             parseResult.messages.isNotEmpty(),
             listOfNotNull("Expected schema validation errors but got none", message).joinToString(": ")
@@ -133,6 +136,23 @@ interface JsonSchemaTest {
         assertNotNull(jsonSchema, "Should produce a non-null schema when parsing succeeds $message")
 
         return jsonSchema
+    }
+
+    /**
+     * Checks that the record of [ksonSource] against [schema] passes in each mode exactly when reading it reports
+     * nothing, which the validation reading relies on to decide what to report
+     */
+    private fun assertRecordPassesExactlyWhenItReportsNothing(schema: JsonSchema, ksonSource: String, message: String?) {
+        val value = KsonCore.parseToAst(ksonSource.trimIndent()).ksonValue ?: return
+        val evaluation = SchemaEvaluator.evaluate(schema, value)
+        for (mode in ValidationMode.entries) {
+            val reported = MessageSink().also { evaluation.report(it, mode) }.loggedMessages()
+            assertEquals(
+                reported.isEmpty(),
+                evaluation.passes(mode),
+                listOfNotNull("Whether the record passes in $mode", message).joinToString(": ")
+            )
+        }
     }
 
     /** The schema [source] holds, indexed with the documents it references, loaded from [externalSchemaSources] */

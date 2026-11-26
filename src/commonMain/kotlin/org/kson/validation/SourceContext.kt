@@ -17,7 +17,7 @@ enum class ValidationMode { FULL, PARTIAL }
  * This allows access to metadata about the document being validated,
  * such as its filepath, which can be used to determine which validation rules to apply.
  *
- * Propagated through all combinators ($ref, allOf, anyOf, oneOf, if/then/else) and
+ * Schema validation applies [mode] to all combinators ($ref, allOf, anyOf, oneOf, if/then/else) and to
  * property/item recursion, so nested branches validate in the same mode.
  *
  * @param filepath The filepath of the document being validated, if available

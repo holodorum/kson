@@ -72,15 +72,15 @@ internal object SchemaParser {
     }
 
     /**
-     * Compiles [keyword]'s validator for [schema], or returns null when the schema has none of the keyword's
-     * properties or the keyword adds no validator.
+     * Compiles [keyword] for [schema], or returns null when the schema has none of the keyword's properties or the
+     * keyword adds nothing to validate.
      */
     private fun compileKeyword(
         keyword: SchemaKeyword,
         schema: SchemaNode,
         schemaObject: KsonObject,
         context: KeywordContext
-    ): JsonSchemaValidator? {
+    ): CompiledKeyword? {
         if (keyword.names.none { it in schemaObject.propertyLookup }) return null
         val compilableSubschemas = keyword.declaredSubschemas(schemaObject).map { declared ->
             val propertyName = (declared.applies as? Applies.Property)?.name

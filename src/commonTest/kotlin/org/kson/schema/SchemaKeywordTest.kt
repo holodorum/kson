@@ -5,6 +5,7 @@ import org.kson.parser.MessageSink
 import org.kson.parser.messages.MessageType
 import org.kson.schema.draft.SchemaDraft
 import org.kson.schema.validators.AnyOfValidator
+import org.kson.schema.validators.CompiledKeyword
 import org.kson.schema.validators.OneOfValidator
 import org.kson.value.KsonObject
 import kotlin.test.Test
@@ -18,7 +19,7 @@ class SchemaKeywordTest {
     private val probe = $$"""{ "$id": "urn:example:probe", "minimum": "low" }"""
 
     /** Compiles the Draft 7 keyword that reads the property [name] of the object schema [schemaSource] */
-    private fun compileKeyword(name: String, schemaSource: String): JsonSchemaValidator? {
+    private fun compileKeyword(name: String, schemaSource: String): CompiledKeyword? {
         val schemaObject = assertIs<KsonObject>(KsonCore.parseToAst(schemaSource).ksonValue)
         val schema = IndexedSchemaDocuments(SchemaDocument(schemaObject)).rootSchema
         val messageSink = MessageSink()

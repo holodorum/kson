@@ -4,6 +4,7 @@ import org.kson.KsonCore
 import org.kson.parser.MessageSink
 import org.kson.parser.messages.MessageType
 import org.kson.schema.*
+import org.kson.schema.validators.CompiledKeyword
 import org.kson.schema.validators.MinimumValidator
 import org.kson.uri.UriReference
 import org.kson.validation.SourceContext
@@ -143,7 +144,7 @@ class SchemaDraftTest {
             override fun compile(
                 context: KeywordContext,
                 subschemas: List<CompilableSubschema>
-            ): JsonSchemaValidator? = null
+            ): CompiledKeyword? = null
         }
         val metaSchema = SchemaDocument(value("const: 7"), UriReference.parse("urn:example:meta"))
         val draft = SchemaDraft(

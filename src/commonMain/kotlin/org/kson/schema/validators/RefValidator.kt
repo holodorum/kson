@@ -6,12 +6,11 @@ import org.kson.parser.LoggedMessage
 import org.kson.parser.MessageSink
 import org.kson.schema.*
 import org.kson.uri.UriReference
-import org.kson.validation.SourceContext
 import org.kson.value.navigation.json_pointer.FragmentPointer
 import org.kson.value.navigation.json_pointer.fragmentPointer
 
 /**
- * Validator for JSON Schema `$ref` references
+ * A JSON Schema `$ref` reference
  *
  * @param [target] the schema this `$ref` resolves to
  * @param [ref] the `$ref` itself, whose string (e.g. `"#/$defs/TaskModel"`) names the target when the target
@@ -23,10 +22,11 @@ internal class RefValidator(
     private val target: SchemaNode,
     private val ref: KsonString,
     private val sameInstanceSchemas: SameInstanceSchemas
-) : JsonSchemaValidator {
+) : SchemaApplicator {
     private val chainEnd: SchemaNode by lazy { target.indexedDocuments.resolveRefIfPresent(target) }
 
-    private val refParseResult: Pair<JsonSchema?, List<LoggedMessage>> by lazy {
+    /** The schema this `$ref` applies, or null if there is none, and the errors compiling it found */
+    internal val refParseResult: Pair<JsonSchema?, List<LoggedMessage>> by lazy {
         val parseMessageSink = MessageSink()
         // TODO these parsed $ref schemas should be cached for efficiency
         val unresolvedRef = unresolvedRef()
@@ -59,17 +59,6 @@ internal class RefValidator(
     internal fun resolvedSchema(): JsonSchema? = refParseResult.first
 
     private fun targetTitle(): String? = (resolvedSchema() as? JsonObjectSchema)?.title
-
-    override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
-        val (schema, parseErrors) = refParseResult
-
-        if (schema == null) {
-            parseErrors.forEach { messageSink.error(it.location, it.message) }
-            return
-        }
-
-        schema.validate(ksonValue, messageSink, sourceContext)
-    }
 }
 
 /** The last token of a `$ref` fragment that is a rooted JSON Pointer, else `null`. */

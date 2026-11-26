@@ -1,6 +1,7 @@
 package org.kson.schema
 
 import org.kson.parser.MessageSink
+import org.kson.schema.validators.CompiledKeyword
 import org.kson.value.KsonObject
 import org.kson.value.KsonString
 import org.kson.value.KsonValue
@@ -14,11 +15,11 @@ internal abstract class SchemaKeyword(val names: Set<String>) {
     open fun declaredSubschemas(schema: KsonObject): List<DeclaredSubschema> = emptyList()
 
     /**
-     * Compiles this keyword's validator for the schema in [context], or returns null if the keyword adds no validator.
+     * Compiles this keyword for the schema in [context], or returns null if the keyword adds nothing to validate.
      * A keyword compiles its subschemas only through [subschemas], which has one entry for each subschema that
      * [declaredSubschemas] returned.
      */
-    abstract fun compile(context: KeywordContext, subschemas: List<CompilableSubschema>): JsonSchemaValidator?
+    abstract fun compile(context: KeywordContext, subschemas: List<CompilableSubschema>): CompiledKeyword?
 }
 
 /**
