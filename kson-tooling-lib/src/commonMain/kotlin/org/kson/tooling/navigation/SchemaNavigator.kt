@@ -36,8 +36,8 @@ internal class PropertySubschemas(subschemas: List<Subschema>) {
     val forOthers: List<Subschema> = subschemas.filter { it.applies == Applies.OtherProperties }
 }
 
-/** Navigation took [branch] of [choice]. */
-internal data class BranchStep(val choice: Choice, val branch: Branch)
+/** Navigation took [branch] of [choice], whose [resolved][Subschema.resolved] subschema is [branchSchema]. */
+internal data class BranchStep(val choice: Choice, val branch: Branch, val branchSchema: SchemaNode)
 
 /**
  * A `oneOf`, `anyOf` or `if` that navigation met [depth] pointer tokens down.  [openBranches] are the branches the
@@ -330,7 +330,7 @@ internal class SchemaNavigator(
         val choice = Choice(checkNotNull(alternatives.first().choice), depth, openBranches.values.toList())
         return openBranches.map { (subschema, branch) ->
             val branchEvaluation = lazy { union?.branchAt(branch.index)?.resolved }
-            KeptBranch(subschema.resolved, BranchStep(choice, branch), branchEvaluation)
+            KeptBranch(subschema.resolved, BranchStep(choice, branch, subschema.resolved), branchEvaluation)
         }
     }
 
@@ -377,7 +377,7 @@ internal class SchemaNavigator(
         val choice = Choice(checkNotNull(condition.choice), depth, openBranches)
         fun outcome(applies: Applies, branch: Branch, outcomeEvaluation: () -> Evaluation?) =
             subschemas.firstOrNull { it.applies == applies }?.takeIf { branch in openBranches }
-                ?.let { KeptBranch(it.resolved, BranchStep(choice, branch), lazy(outcomeEvaluation)) }
+                ?.let { KeptBranch(it.resolved, BranchStep(choice, branch, it.resolved), lazy(outcomeEvaluation)) }
         return listOfNotNull(
             outcome(Applies.Then, Branch.Then) { conditional?.then?.resolved },
             outcome(Applies.Else, Branch.Else) { conditional?.otherwise?.resolved }
