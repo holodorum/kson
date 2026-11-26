@@ -19,6 +19,7 @@ import {CompositeSchemaProvider} from './core/schema/CompositeSchemaProvider.js'
 import {SCHEMA_CONFIG_FILENAME} from "./core/schema/SchemaConfig";
 import {notifySchemaChange} from "./core/schema/notifySchemaChange.js";
 import {CommandExecutorFactory} from "./core/commands/CommandExecutorFactory";
+import {INSTANCE_CONTEXT_METHOD, instanceContext} from './core/features/InstanceContextService.js';
 
 /**
  * Initialization options passed from the VSCode client.
@@ -206,6 +207,11 @@ export function startKsonServer(
                  */
                 triggerCharacters: ['"', "'", '\n', ' '],
                 resolveProvider: false
+            },
+
+            // Instance context reports, on a custom request
+            experimental: {
+                instanceContextProvider: {method: INSTANCE_CONTEXT_METHOD, version: 1}
             }
         };
 
@@ -231,6 +237,10 @@ export function startKsonServer(
         }
         logger.info('Kson Language Server initialized');
     });
+
+    // Handle custom request for what the schema requires at a location in a document
+    connection.onRequest(INSTANCE_CONTEXT_METHOD, (params: unknown) =>
+        instanceContext(params, uri => documentManager.get(uri)));
 
     // Handle custom request to get schema information for a document
     connection.onRequest('kson/getDocumentSchema', (params: { uri: string }) => {

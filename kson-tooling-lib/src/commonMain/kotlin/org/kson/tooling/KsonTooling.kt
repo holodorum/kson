@@ -3,6 +3,7 @@
 
 package org.kson.tooling
 
+import org.kson.tooling.instancecontext.InstanceContext
 import org.kson.tooling.navigation.CaretPath
 import org.kson.tooling.navigation.KsonValuePathBuilder
 import org.kson.tooling.navigation.NavigatedSchema
@@ -318,6 +319,29 @@ object KsonTooling {
         if (symbols.isEmpty()) return emptyList()
         return SiblingKeyBuilder.build(symbols, line, column)
     }
+
+    /**
+     * What a schema requires at one location of a document, in one bounded report for an agent about to edit there.
+     *
+     * The report gives the schemas that govern the location, the conditional rules there with what decides them now,
+     * the keys or values allowed there as JSON insert text, and the diagnostics [validateDocument] gives inside the
+     * nearest object or array, each line written to be read without the schema at hand.  It ends with the JSON of those
+     * schemas and with the conditional rules on the paths below the location.  Schemas are found as for hover and
+     * completions.  Whether one applies now follows validation, which decides an `if` that the editor still keeps open
+     * while the document lacks a value its guard tests; the report says so where they differ.  Its text calls the
+     * parameters `instance_pointer` and `max_bytes`.
+     *
+     * @param document The pre-parsed document, which need not have a value at [instancePointer] yet
+     * @param schema The pre-parsed schema for the document.  One with syntax errors gets no report, as what is read
+     *   past them could mislead.
+     * @param instancePointer An RFC 6901 JSON Pointer into [document]: `""` is the whole document, and `-` the next
+     *   item of an array
+     * @param maxBytes The most UTF-8 bytes the report takes, from 256 to 16000.  Whole lines past it are dropped, with
+     *   a notice.  Above 8000, excerpts also lengthen in proportion.
+     * @return The report, or text starting with `Instance context error:` when a parameter or the schema is unusable
+     */
+    fun getInstanceContext(document: ToolingDocument, schema: ToolingDocument, instancePointer: String, maxBytes: Int): String =
+        InstanceContext.inspect(document, schema, instancePointer, maxBytes)
 
     /**
      * Get the RFC 6901 JSON Pointer to the innermost value at a position in a document.

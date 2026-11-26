@@ -24,6 +24,7 @@ class SchemaDraftTest {
 
     /** Draft 7 without `maximum`, so a schema compiled in this draft accepts values above its `maximum`. */
     private val withoutMaximum = SchemaDraft(
+        name = "without-maximum",
         metaSchemaUri = UriReference.parse("urn:example:without-maximum"),
         refHidesSiblings = true,
         keywords = SchemaDraft.DRAFT_7.keywords.filterNot { "maximum" in it.names },
@@ -31,6 +32,7 @@ class SchemaDraftTest {
     )
 
     private val keepsSiblings = SchemaDraft(
+        name = "keeps-siblings",
         metaSchemaUri = UriReference.parse("urn:example:keeps-siblings"),
         refHidesSiblings = false,
         keywords = SchemaDraft.DRAFT_7.keywords,
@@ -148,6 +150,7 @@ class SchemaDraftTest {
         }
         val metaSchema = SchemaDocument(value("const: 7"), UriReference.parse("urn:example:meta"))
         val draft = SchemaDraft(
+            name = "nested-draft",
             metaSchemaUri = UriReference.parse("urn:example:nested-draft"),
             refHidesSiblings = true,
             keywords = listOf(nested),
@@ -378,6 +381,12 @@ class SchemaDraftTest {
     }
 
     @Test
+    fun aSchemaNamesTheDraftThatDefinesItsKeywords() {
+        assertEquals("Draft 2020-12", IndexedSchemaDocuments(SchemaDocument(value($$"'$schema': '$$draft2020Uri'"))).rootSchema.draftName)
+        assertEquals("Draft 7", IndexedSchemaDocuments(SchemaDocument(value("type: object"))).rootSchema.draftName)
+    }
+
+    @Test
     fun aSuppliedDocumentIsReadInTheDraftItsSchemaNamesAndOtherwiseInTheRootsDraft() {
         // `maximum` sits beside a `$ref`, which hides it in Draft 7 and keeps it in Draft 2020-12
         fun bounded(schemaLine: String) = SchemaDocument(
@@ -467,6 +476,7 @@ class SchemaDraftTest {
     fun aDraftWhoseKeywordsReadOneNameTwiceFails() {
         assertFailsWith<IllegalArgumentException> {
             SchemaDraft(
+                name = "two-minimums",
                 metaSchemaUri = UriReference.parse("urn:example:two-minimums"),
                 refHidesSiblings = true,
                 keywords = listOf(NumberKeyword("minimum", ::MinimumValidator), NumberKeyword("minimum", ::MinimumValidator)),

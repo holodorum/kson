@@ -350,7 +350,7 @@ internal fun InternalKsonValue.extractCompletions(
 
 
 /** True when this schema describes an object type (via `type` or the presence of `properties`). */
-private fun InternalKsonObject.isObjectSchema(): Boolean =
+internal fun InternalKsonObject.isObjectSchema(): Boolean =
     when (val typeValue = propertyLookup["type"]) {
         is InternalKsonString -> typeValue.value == "object"
         is InternalKsonList -> typeValue.elements.any { (it as? InternalKsonString)?.value == "object" }

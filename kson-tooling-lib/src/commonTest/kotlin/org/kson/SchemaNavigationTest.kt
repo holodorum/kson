@@ -1143,4 +1143,29 @@ class SchemaNavigationTest {
             results.map { ((it.value as InternalKsonObject).propertyLookup.getValue("type") as InternalKsonString).value }
         )
     }
+
+    @Test
+    fun testSchemaReachedThroughRefKeepsItsDeclaration() {
+        val schemaValue = assertNotNull(KsonCore.parseToAst($$"""
+            {
+                "$ref": "#/$defs/Root",
+                "$defs": {
+                    "Root": { "properties": { "p": { "$ref": "#/$defs/P" } }, "anyOf": [ { "$ref": "#/$defs/P" } ] },
+                    "P": { "type": "string" }
+                }
+            }
+        """).ksonValue)
+        val navigator = SchemaNavigator(IndexedSchemaDocuments(SchemaDocument(schemaValue)))
+        fun declaredAndResolved(navigated: List<NavigatedSchema>) =
+            navigated.map { it.declaration.pointer.pointerString to it.schema.pointer.pointerString }
+
+        assertEquals(
+            listOf("" to $$"/$defs/Root", $$"/$defs/Root/anyOf/0" to $$"/$defs/P"),
+            declaredAndResolved(navigator.navigate(TreePointer(JsonPointer.ROOT)))
+        )
+        assertEquals(
+            listOf($$"/$defs/Root/properties/p" to $$"/$defs/P"),
+            declaredAndResolved(navigator.navigate(TreePointer(JsonPointer("/p"))))
+        )
+    }
 }
