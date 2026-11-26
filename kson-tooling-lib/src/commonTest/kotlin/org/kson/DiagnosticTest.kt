@@ -207,14 +207,114 @@ class DiagnosticTest {
     }
 
     /**
-     * In JSON the broken list leaves the root object unclosed.  The parser reads an object that never closes as one
-     * error to the end of the document, keeping none of the members it read, so `shape` is not validated even though
-     * it closed before the break.
+     * In JSON the broken list leaves the root object unclosed, but `shape` closed before the break, so `shape` is
+     * reported on as in a document that parses: its radius, with the other branches it tried beside it.  KSON with
+     * braces reads the same.
      */
     @Test
-    fun testUnclosedJsonObjectLeavesNothingToValidate() {
+    fun testValueThatParsedWholeIsValidatedInsideAnUnclosedObject() {
         val shape = """"shape": {"kind": "circle", "radius": "notnumber"}"""
-        assertEquals(emptyList(), schemaDiagnostics("""{$shape, "other": [1,""", shapes))
+        val document = """{$shape, "other": [1,"""
+        assertEquals(listOf("Unclosed object", "Unclosed list"), validateDocument(document).map { it.message })
+        val withoutTheBrokenPart = validateDocument("{$shape}", shapes)
+        assertTrue(withoutTheBrokenPart.single().relatedInformation.isNotEmpty(), "got: $withoutTheBrokenPart")
+        assertEquals(withoutTheBrokenPart, schemaDiagnostics(document, shapes))
+
+        val ksonShape = "shape: {kind: circle, radius: notnumber}"
+        val withoutTheBrokenKson = validateDocument("{$ksonShape}", shapes)
+        assertTrue(withoutTheBrokenKson.single().relatedInformation.isNotEmpty(), "got: $withoutTheBrokenKson")
+        assertEquals(withoutTheBrokenKson, schemaDiagnostics("{$ksonShape, other: [1,", shapes))
+    }
+
+    /**
+     * An unclosed object or list may still gain entries where its closer is missing, so it is not reported for what
+     * it lacks, while a mistake it read before the break still is.  This holds for the shape whose `radius` is still
+     * to come, for one whose `rad` is being typed after its last property, and for a list that `minItems` wants longer.
+     */
+    @Test
+    fun testUnclosedObjectOrListIsNotReportedForWhatItLacks() {
+        assertEquals(emptyList(), schemaDiagnostics("""{"shape": {"kind": "circle", """, shapes))
+        assertEquals(emptyList(), schemaDiagnostics("{\"shape\":\n  kind: circle\n  rad", shapes))
+
+        val sideInACircle = "Additional property 'side' is not allowed in Circle. Allowed properties: kind, radius"
+        assertEquals(
+            listOf(sideInACircle),
+            schemaDiagnostics("""{"shape": {"kind": "circle", "side": 1, """, shapes).map { it.message }
+        )
+        assertEquals(
+            listOf(sideInACircle),
+            schemaDiagnostics("{\"shape\":\n  kind: circle\n  side: 1\n  rad", shapes).map { it.message }
+        )
+
+        val schema = "{ properties: { size: { type: number }, other: { minItems: 3 } } }"
+        val sizeOnly = validateDocument("""{"size": "big"}""", schema)
+        assertEquals(1, sizeOnly.size, "big is no number, got: $sizeOnly")
+        assertEquals(sizeOnly, schemaDiagnostics("""{"size": "big", "other": [1,""", schema))
+    }
+
+    /**
+     * The value an unclosed object read last may still be being typed, as `1` may yet become `10`, so a check such as
+     * `minimum` waits for it, while a value read before it does not wait.  An object read last waits too: it may have
+     * taken the closer of the object that holds it.
+     */
+    @Test
+    fun testValueAnUnclosedObjectReadLastMayStillBeTyped() {
+        val schema = "{ properties: { radius: { minimum: 5 }, side: { minimum: 5 } } }"
+        assertEquals(emptyList(), schemaDiagnostics("""{"radius": 1""", schema))
+
+        val sideOnly = validateDocument("""{"side": 1}""", schema)
+        assertEquals(1, sideOnly.size, "1 is below 5, got: $sideOnly")
+        assertEquals(sideOnly, schemaDiagnostics("""{"side": 1, "radius": 1""", schema))
+
+        val closedShape = validateDocument("""{"shape": {"kind": "circle"}}""", shapes)
+        assertEquals(listOf("Missing required properties in Circle: radius"), closedShape.map { it.message })
+        assertEquals(emptyList(), schemaDiagnostics("""{"shape": {"kind": "circle"}""", shapes))
+    }
+
+    /**
+     * An object or list typed above entries without its closer reads them in, and may take the closer of what holds
+     * it.  An entry it reads from a line no deeper than the entry holding it looks meant for what holds it, so it is
+     * not reported where KSON read it, while an entry before it still is.
+     */
+    @Test
+    fun testEntryAnUnclosedObjectOrListReadsFromBelowItIsNotReported() {
+        val shapeTypedAboveName = "{\n  \"shape\": {\"kind\": \"circle\", \n  \"name\": \"x\"\n}"
+        assertEquals(emptyList(), schemaDiagnostics(shapeTypedAboveName, shapes))
+        assertEquals(emptyList(), schemaDiagnostics("shape: {kind: circle, \nname: x", shapes))
+        val tagsAreStrings = "{ properties: { tags: { items: { type: string } } } }"
+        assertEquals(emptyList(), schemaDiagnostics("{\n  \"tags\": [\"a\", \n  \"name\": \"x\"\n}", tagsAreStrings))
+
+        val sideInACircle = "Additional property 'side' is not allowed in Circle. Allowed properties: kind, radius"
+        assertEquals(
+            listOf(sideInACircle),
+            schemaDiagnostics("{\n  \"shape\": {\"kind\": \"circle\", \"side\": 1, \n  \"name\": \"x\"\n}", shapes)
+                .map { it.message }
+        )
+    }
+
+    /**
+     * A value that an unclosed object or list read and closed before the break is reported as in a document that
+     * parses: an item of an unclosed list, an object three unclosed objects deep, and an item of an unclosed `<` list
+     */
+    @Test
+    fun testValueClosedInsideAnUnclosedObjectOrListIsReported() {
+        val integers = "{ items: { type: integer } }"
+        val xIsNoInteger = validateDocument("""[1, "x"]""", integers)
+        assertEquals(1, xIsNoInteger.size, "got: $xIsNoInteger")
+        assertEquals(xIsNoInteger, schemaDiagnostics("""[1, "x",""", integers))
+
+        val deep = """
+            { properties: { a: { properties: { b: { properties: { c: { properties: { n: { type: number } } } } } } } } }
+        """.trimIndent()
+        val closedDeep = """{"a": {"b": {"c": {"n": "x"}, "d": 1}}}"""
+        val unclosedDeep = """{"a": {"b": {"c": {"n": "x"}, "d": 1,"""
+        assertEquals(1, validateDocument(closedDeep, deep).size, "x is no number")
+        assertEquals(validateDocument(closedDeep, deep), schemaDiagnostics(unclosedDeep, deep))
+
+        val sizes = "{ properties: { sizes: { minItems: 3, items: { type: integer } } } }"
+        val xOnly = validateDocument("sizes:\n  - x\n  - 2\n  - 3", sizes)
+        assertEquals(1, xOnly.size, "x is no integer, got: $xOnly")
+        assertEquals(xOnly, schemaDiagnostics("sizes: <\n  - x\n  - 2\n", sizes))
     }
 
     /**
@@ -231,13 +331,17 @@ class DiagnosticTest {
 
     /**
      * What the parser could not read may be exactly what an object lacks, so an object around a syntax error is not
-     * reported as lacking anything: not the `radius` whose value or key is being typed, nor the `kind` whose value is.
+     * reported as lacking anything: not the `radius` whose key is being typed, nor the `kind` whose value is.  A
+     * `radius` whose list is still open is no number however the list ends, so that much is reported.
      */
     @Test
     fun testTruncatedObjectIsNotReportedForWhatItLacks() {
         val missingRadius = "Missing required properties in Circle: radius"
         assertTrue(validateDocument("shape:\n  kind: circle", shapes).any { it.message == missingRadius })
-        assertEquals(emptyList(), schemaDiagnostics("shape:\n  kind: circle\n  radius: [1,", shapes))
+        assertEquals(
+            listOf("Property 'radius': Expected one of: number, but got: array"),
+            schemaDiagnostics("shape:\n  kind: circle\n  radius: [1,", shapes).map { it.message }
+        )
         assertEquals(emptyList(), schemaDiagnostics("shape:\n  kind: circle\n  ra", shapes))
 
         val missingKind = "Missing required properties in Circle: kind"

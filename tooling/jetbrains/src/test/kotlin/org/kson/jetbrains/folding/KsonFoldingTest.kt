@@ -34,6 +34,10 @@ class KsonFoldingTest : BasePlatformTestCase() {
         doTest()
     }
 
+    fun testUnclosedListFolding() {
+        doTest()
+    }
+
     private fun doTest() {
         val testName = getTestName(true)
         myFixture.testFolding("$testDataPath/$testName.kson")

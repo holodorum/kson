@@ -351,6 +351,8 @@ class Parser(private val builder: AstBuilder, private val maxNestingLevel: Int =
             return false
         }
 
+        // becomes the error around the object we read if we find no CURLY_BRACE_R to close it
+        val noCloseMark = builder.mark()
         val delimitedObjectMark = builder.mark()
 
         // advance past our CURLY_BRACE_L
@@ -360,6 +362,7 @@ class Parser(private val builder: AstBuilder, private val maxNestingLevel: Int =
             // looking at empty object, advance past our end brace and mark it
             builder.advanceLexer()
             delimitedObjectMark.done(DELIMITED_OBJECT)
+            noCloseMark.drop()
             return true
         }
 
@@ -392,8 +395,10 @@ class Parser(private val builder: AstBuilder, private val maxNestingLevel: Int =
             // advance past our CURLY_BRACE_R
             builder.advanceLexer()
             delimitedObjectMark.done(DELIMITED_OBJECT)
+            noCloseMark.drop()
         } else {
-            delimitedObjectMark.error(OBJECT_NO_CLOSE.create())
+            delimitedObjectMark.done(DELIMITED_OBJECT)
+            noCloseMark.error(OBJECT_NO_CLOSE.create())
         }
         return true
     }
@@ -407,6 +412,8 @@ class Parser(private val builder: AstBuilder, private val maxNestingLevel: Int =
             return false
         }
 
+        // becomes the error around the list we read if we find no ANGLE_BRACKET_R to close it
+        val noCloseMark = builder.mark()
         val listMark = builder.mark()
 
         // consume our ANGLE_BRACKET_L
@@ -417,8 +424,10 @@ class Parser(private val builder: AstBuilder, private val maxNestingLevel: Int =
         if (builder.getTokenType() == ANGLE_BRACKET_R) {
             builder.advanceLexer()
             listMark.done(DASH_DELIMITED_LIST)
+            noCloseMark.drop()
         } else {
-            listMark.error(LIST_NO_CLOSE.create())
+            listMark.done(DASH_DELIMITED_LIST)
+            noCloseMark.error(LIST_NO_CLOSE.create())
         }
 
         return true
@@ -434,6 +443,8 @@ class Parser(private val builder: AstBuilder, private val maxNestingLevel: Int =
             // no open square bracket, so not a bracketList
             return@nest false
         }
+        // becomes the error around the list we read if we find no SQUARE_BRACKET_R to close it
+        val noCloseMark = builder.mark()
         val listMark = builder.mark()
         // advance past the SQUARE_BRACKET_L
         builder.advanceLexer()
@@ -449,6 +460,7 @@ class Parser(private val builder: AstBuilder, private val maxNestingLevel: Int =
                 builder.advanceLexer()
                 leadingCommaMark.error(EMPTY_COMMAS.create())
                 listMark.done(BRACKET_LIST)
+                noCloseMark.drop()
                 return@nest true
             } else {
                 leadingCommaMark.drop()
@@ -491,8 +503,10 @@ class Parser(private val builder: AstBuilder, private val maxNestingLevel: Int =
             builder.advanceLexer()
             // just closed a well-formed list
             listMark.done(BRACKET_LIST)
+            noCloseMark.drop()
         } else {
-            listMark.error(LIST_NO_CLOSE.create())
+            listMark.done(BRACKET_LIST)
+            noCloseMark.error(LIST_NO_CLOSE.create())
         }
         return@nest true
     }

@@ -70,4 +70,15 @@ class SchemaParseErrorToleranceTest : SchemaCompletionTest {
         assertNotNull(nameInfo, "Hover should resolve the recovered parts of the errored subschema")
         assertTrue(nameInfo.contains("*Type:* `string`"), "Expected recovered type, got: $nameInfo")
     }
+
+    @Test
+    fun testCompletionsSurviveASchemaThatEndsInsideAnObject() {
+        val unclosedSchema = "{ type: object, properties: { name: { type: string }, role: { enum: [admin, user"
+
+        assertEquals(listOf("name", "role"), getCompletionsAtCaret(unclosedSchema, "<caret>")?.map { it.label }?.sorted())
+        assertEquals(
+            listOf("admin", "user"),
+            getCompletionsAtCaret(unclosedSchema, "role: <caret>")?.map { it.label }?.sorted()
+        )
+    }
 }

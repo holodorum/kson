@@ -3,7 +3,9 @@ package org.kson.validation
 import org.kson.KsonCore
 import org.kson.parser.Coordinates
 import org.kson.parser.Location
+import org.kson.parser.messages.MessageType.LIST_NO_CLOSE
 import org.kson.parser.messages.MessageType.OBJECT_DUPLICATE_KEY
+import org.kson.parser.messages.MessageType.OBJECT_NO_CLOSE
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -141,5 +143,25 @@ class DuplicateKeyValidatorTest {
         assertEquals(1, messages.size, "Should have errors for duplicate keys in list objects")
 
         assertEquals(OBJECT_DUPLICATE_KEY, messages[0].message.type, "should have duplicate key error")
+    }
+
+    @Test
+    fun testDuplicateKeyOfAPropertyWhoseValueIsUnclosed() {
+        val messages = KsonCore.parseToAst("a: 1\na: [2").messages
+
+        assertEquals(listOf(LIST_NO_CLOSE, OBJECT_DUPLICATE_KEY), messages.map { it.message.type })
+        assertEquals(Location(Coordinates(1, 0), Coordinates(1, 1), 5, 6), messages[1].location)
+
+        val messagesInClosedObject = KsonCore.parseToAst("{a: < - 1, a: 2}").messages
+
+        assertEquals(listOf(LIST_NO_CLOSE, OBJECT_DUPLICATE_KEY), messagesInClosedObject.map { it.message.type })
+        assertEquals(Location(Coordinates(0, 11), Coordinates(0, 12), 11, 12), messagesInClosedObject[1].location)
+    }
+
+    @Test
+    fun testKeysInsideAnUnclosedObjectAreNotChecked() {
+        val messages = KsonCore.parseToAst("""{"a": "x", "a": [1""").messages
+
+        assertEquals(listOf(OBJECT_NO_CLOSE, LIST_NO_CLOSE), messages.map { it.message.type })
     }
 }

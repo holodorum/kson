@@ -40,6 +40,55 @@ class KsonCoreTestListError : KsonCoreTestError {
     }
 
     @Test
+    fun testEachUnclosedListIsReportedFromItsOpenerToTheEnd() {
+        assertParserRejectsSourceWithLocation(
+            "[[[1,",
+            listOf(LIST_NO_CLOSE, LIST_NO_CLOSE, LIST_NO_CLOSE),
+            listOf(
+                Location.create(0, 0, 0, 5, 0, 5),
+                Location.create(0, 1, 0, 5, 1, 5),
+                Location.create(0, 2, 0, 5, 2, 5)
+            )
+        )
+        assertParserRejectsSourceWithLocation(
+            "< - < - < - 1",
+            listOf(LIST_NO_CLOSE, LIST_NO_CLOSE, LIST_NO_CLOSE),
+            listOf(
+                Location.create(0, 0, 0, 13, 0, 13),
+                Location.create(0, 4, 0, 13, 4, 13),
+                Location.create(0, 8, 0, 13, 8, 13)
+            )
+        )
+        assertParserRejectsSourceWithLocation(
+            "a: [{b: [1, 2",
+            listOf(LIST_NO_CLOSE, OBJECT_NO_CLOSE, LIST_NO_CLOSE),
+            listOf(
+                Location.create(0, 3, 0, 13, 3, 13),
+                Location.create(0, 4, 0, 13, 4, 13),
+                Location.create(0, 8, 0, 13, 8, 13)
+            )
+        )
+        assertParserRejectsSourceWithLocation(
+            "[\\{a: 1",
+            listOf(LIST_NO_CLOSE, ILLEGAL_CHARACTERS, OBJECT_NO_CLOSE),
+            listOf(
+                Location.create(0, 0, 0, 7, 0, 7),
+                Location.create(0, 1, 0, 2, 1, 2),
+                Location.create(0, 2, 0, 7, 2, 7)
+            )
+        )
+    }
+
+    @Test
+    fun testDashListIsUnclosedWhereAnythingButItsOwnCloserFollowsIt() {
+        assertParserRejectsSourceWithLocation(
+            "{a: < - 1, b: 2}",
+            listOf(LIST_NO_CLOSE),
+            listOf(Location.create(0, 4, 0, 9, 4, 9))
+        )
+    }
+
+    @Test
     fun testUnopenedListError() {
         assertParserRejectsSource("]", listOf(LIST_NO_OPEN))
         assertParserRejectsSource("key: ]", listOf(LIST_NO_OPEN))
@@ -53,6 +102,30 @@ class KsonCoreTestListError : KsonCoreTestError {
     @Test
     fun testInvalidListElementError() {
         assertParserRejectsSource("[} 1]", listOf(OBJECT_NO_OPEN))
+    }
+
+    @Test
+    fun testIllegalCharactersBeforeAnElementInError() {
+        assertParserRejectsSourceWithLocation(
+            "- \\{a: 1",
+            listOf(ILLEGAL_CHARACTERS, OBJECT_NO_CLOSE),
+            listOf(Location.create(0, 2, 0, 3, 2, 3), Location.create(0, 3, 0, 8, 3, 8))
+        )
+        assertParserRejectsSourceWithLocation(
+            "- \\1.2.3",
+            listOf(ILLEGAL_CHARACTERS, INVALID_DIGITS),
+            listOf(Location.create(0, 2, 0, 3, 2, 3), Location.create(0, 3, 0, 8, 3, 8))
+        )
+        assertParserRejectsSourceWithLocation(
+            "[\\1.2.3]",
+            listOf(ILLEGAL_CHARACTERS, INVALID_DIGITS),
+            listOf(Location.create(0, 1, 0, 2, 1, 2), Location.create(0, 2, 0, 7, 2, 7))
+        )
+        assertParserRejectsSourceWithLocation(
+            "[\\:]",
+            listOf(ILLEGAL_CHARACTERS, LIST_INVALID_ELEM),
+            listOf(Location.create(0, 1, 0, 2, 1, 2), Location.create(0, 2, 0, 3, 2, 3))
+        )
     }
 
     @Test

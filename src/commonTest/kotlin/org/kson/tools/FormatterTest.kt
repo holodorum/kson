@@ -76,6 +76,16 @@ class FormatterTest {
         )
     }
 
+    /**
+     * Assert that [source] formats to [expected] in each style it maps.  Unlike [assertFormatting], this does not
+     * check that formatting raises no new messages, which formatting can't avoid for some sources in error
+     */
+    private fun assertFormattingInEachStyle(source: String, expected: Map<FormattingStyle, String>) {
+        for ((style, expectedFormatting) in expected) {
+            assertEquals(expectedFormatting, format(source, KsonFormatterConfig(formattingStyle = style)), "$style")
+        }
+    }
+
     private fun embedRule(pathPattern: String, tag: String? = null, minLength: Int = 0) = InternalEmbedRule(
         pathPattern = JsonPointerGlob(pathPattern),
         tag = tag,
@@ -1666,6 +1676,157 @@ class FormatterTest {
             >
             """.trimIndent(),
             formattingStyle = FormattingStyle.DELIMITED
+        )
+    }
+
+    /**
+     * Illegal characters are skipped before a list element in error as they are before any other element
+     */
+    @Test
+    fun testIllegalCharactersBeforeAnElementInErrorAreNotWritten() {
+        assertFormatting(
+            """
+            - a
+            - \1.2.3
+            """.trimIndent(),
+            """
+            - a
+            - 1.2.3
+            """.trimIndent()
+        )
+
+        assertFormatting(
+            "[\\1.2.3]",
+            """
+            <
+              - 1.2.3
+            >
+            """.trimIndent(),
+            formattingStyle = FormattingStyle.DELIMITED
+        )
+    }
+
+    @Test
+    fun testUnclosedObjectsAndListsAreWrittenAsParsed() {
+        for (source in listOf("{\"a\": [{\"b\": 1,", "[[[1,", "< - < - < - 1", "[\\{a: 1")) {
+            assertFormattingInEachStyle(source, FormattingStyle.entries.associateWith { source })
+        }
+    }
+
+    /**
+     * A property whose value the source ends inside is written as parsed, as a property in error is, while the
+     * object around it is laid out
+     */
+    @Test
+    fun testPropertyWhoseValueIsUnclosedIsWrittenAsParsed() {
+        assertFormattingInEachStyle(
+            """
+            a: 1
+            "b":   [2, 3
+            """.trimIndent(),
+            mapOf(
+                FormattingStyle.PLAIN to """
+                    a: 1
+                    "b":   [2, 3
+                """.trimIndent(),
+                FormattingStyle.DELIMITED to """
+                    {
+                      a: 1
+                      "b":   [2, 3
+                    }
+                """.trimIndent(),
+                FormattingStyle.COMPACT to """
+                    a:1 "b":   [2, 3
+                """.trimIndent(),
+                FormattingStyle.CLASSIC to """
+                    {
+                      "a": 1,
+                      "b":   [2, 3
+                    }
+                """.trimIndent()
+            )
+        )
+    }
+
+    /**
+     * A `<` list is unclosed as soon as anything but `>` follows its elements, so more of the document can follow a
+     * property it is the value of.  Written as parsed, that property may end in a number, so the end-dot after it is
+     * spaced off
+     */
+    @Test
+    fun testPropertyWhoseValueIsAnUnclosedDashListIsWrittenAsParsedBeforeMoreContent() {
+        assertFormattingInEachStyle(
+            """
+            a: < - 1 .
+            b: 2
+            """.trimIndent(),
+            mapOf(
+                FormattingStyle.PLAIN to """
+                    a: < - 1
+                    .
+
+                    b: 2
+                """.trimIndent(),
+                FormattingStyle.DELIMITED to """
+                    {
+                      a: < - 1
+                    }
+
+                    b: 2
+                """.trimIndent(),
+                FormattingStyle.COMPACT to """
+                    a: < - 1 .
+
+                    b: 2
+                """.trimIndent(),
+                FormattingStyle.CLASSIC to """
+                    {
+                      a: < - 1
+                    }
+
+                    b: 2
+                """.trimIndent()
+            )
+        )
+    }
+
+    /**
+     * A comment trailing the opening delimiter of a property's unclosed value is part of the source that property is
+     * written as, so it is written once
+     */
+    @Test
+    fun testCommentInAnUnclosedPropertyValueIsWrittenOnce() {
+        assertFormattingInEachStyle(
+            """
+            x: 1
+            a: [ # c
+              1
+            """.trimIndent(),
+            mapOf(
+                FormattingStyle.PLAIN to """
+                    x: 1
+                    a: [ # c
+                      1
+                """.trimIndent(),
+                FormattingStyle.DELIMITED to """
+                    {
+                      x: 1
+                      a: [ # c
+                        1
+                    }
+                """.trimIndent(),
+                FormattingStyle.COMPACT to """
+                    x:1 a: [ # c
+                      1
+                """.trimIndent(),
+                FormattingStyle.CLASSIC to """
+                    {
+                      "x": 1,
+                      a: [ # c
+                        1
+                    }
+                """.trimIndent()
+            )
         )
     }
 

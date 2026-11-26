@@ -58,6 +58,7 @@ internal object SemanticTokenBuilder {
             }
             is ListElementNodeImpl -> collectKeyTokens(node.value, keyTokens)
             is EmbedBlockNode -> {} // leaf for our purposes
+            is KsonValueNodeError -> node.partialValue?.let { collectKeyTokens(it, keyTokens) }
             is AstNodeError -> {} // skip error nodes
             else -> {} // other leaf nodes (strings, numbers, booleans, null)
         }

@@ -1,7 +1,6 @@
 package org.kson.tooling.navigation
 
 import org.kson.ast.AstNode
-import org.kson.ast.ObjectNode
 import org.kson.parser.Location
 import org.kson.schema.Applies
 import org.kson.schema.Decision
@@ -18,6 +17,7 @@ import org.kson.value.KsonValue
 import org.kson.value.navigation.json_pointer.JsonPointer
 import org.kson.value.toKsonValueOrNull
 import org.kson.walker.AstNodeWalker
+import org.kson.walker.NodeChildren
 import org.kson.walker.TreePointer
 import org.kson.walker.navigate
 import org.kson.walker.nodesAlong
@@ -245,11 +245,14 @@ internal class SchemaNavigator(
         lazy { docValue.value?.let { schema.evaluate(it, incompleteRegion) } }
 
     /**
-     * Returns the list index [token] names, or null when [token] is a property name.  In an object [container] every
-     * token is a property name; anywhere else, even without a [container], [JsonPointer.arrayIndex] decides.
+     * Returns the list index [token] names, or null when [token] is a property name.  In an object [container], as
+     * [AstNodeWalker] reads one, every token is a property name, so also in an unclosed object; anywhere else, even
+     * without a [container], [JsonPointer.arrayIndex] decides.
      */
-    private fun arrayIndex(token: String, container: AstNode?): Int? =
-        if (container is ObjectNode) null else JsonPointer.arrayIndex(token)
+    private fun arrayIndex(token: String, container: AstNode?): Int? {
+        val inObject = container != null && AstNodeWalker.getChildren(container) is NodeChildren.Object
+        return if (inObject) null else JsonPointer.arrayIndex(token)
+    }
 
     /** Returns the subschema among [subschemas] that validates the list item at [index], or null if none does. */
     private fun itemSchema(subschemas: List<Subschema>, index: Int): Subschema? =

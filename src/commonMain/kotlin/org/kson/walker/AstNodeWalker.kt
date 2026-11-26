@@ -11,6 +11,8 @@ import org.kson.parser.Location
  * [AstNodeError] nodes for syntactically broken parts of the document.
  * Error nodes are treated as leaves, so navigation algorithms stop
  * descending at them while the surrounding tree structure remains intact.
+ * An unclosed object or list is the exception: its error node has the
+ * children the object or list read (see [KsonValueNodeError.partialValue]).
  *
  * A list element in error is such a leaf: it is addressed by its index, so it is
  * listed among its siblings to keep their indices as written.  A property in error
@@ -32,6 +34,7 @@ object AstNodeWalker : KsonTreeWalker<AstNode> {
         is ListNode -> NodeChildren.Array(node.elements.map { elem ->
             if (elem is ListElementNodeImpl) elem.value as AstNode else elem
         })
+        is KsonValueNodeError -> node.partialValue?.let { getChildren(it) } ?: NodeChildren.Leaf
         else -> NodeChildren.Leaf
     }
 

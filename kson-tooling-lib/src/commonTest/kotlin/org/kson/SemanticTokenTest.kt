@@ -146,4 +146,28 @@ class SemanticTokenTest {
         assertTrue(SemanticTokenKind.KEYWORD in kinds, "Should have keyword tokens")
         assertTrue(SemanticTokenKind.OPERATOR in kinds, "Should have operator tokens")
     }
+
+    @Test
+    fun testKeysInsideUnclosedObjectsAndLists() {
+        val tokens = KsonTooling.getSemanticTokens(KsonTooling.parse("key: [1, {nested: 2"))
+
+        assertEquals(
+            listOf(
+                0 to SemanticTokenKind.KEY,
+                3 to SemanticTokenKind.OPERATOR,
+                5 to SemanticTokenKind.OPERATOR,
+                6 to SemanticTokenKind.NUMBER,
+                7 to SemanticTokenKind.OPERATOR,
+                9 to SemanticTokenKind.OPERATOR,
+                10 to SemanticTokenKind.KEY,
+                16 to SemanticTokenKind.OPERATOR,
+                18 to SemanticTokenKind.NUMBER
+            ),
+            tokens.map { it.column to it.tokenType }
+        )
+
+        val quotedKeyTokens = KsonTooling.getSemanticTokens(KsonTooling.parse("""{"a": {"b": 1,"""))
+            .filter { it.tokenType == SemanticTokenKind.KEY }
+        assertEquals(listOf(1, 2, 3, 7, 8, 9), quotedKeyTokens.map { it.column })
+    }
 }
