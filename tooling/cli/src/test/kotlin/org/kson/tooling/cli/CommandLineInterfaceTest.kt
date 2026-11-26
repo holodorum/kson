@@ -698,6 +698,24 @@ class CommandLineInterfaceTest {
         )
     }
 
+    /** An error's position follows what it says, and the listing of a failed `oneOf`'s branches follows both */
+    @Test
+    fun testValidateWithSchemaGivesAnErrorsPositionBeforeTheListingThatExplainsIt() {
+        assertCommand(
+            subCommand = SubCommands.VALIDATE,
+            input = "kind: c",
+            expectedOutput = OutputExpectation.Failure(
+                "[ERROR] Value must be one of: \"a\", \"b\" at 0:6\n" +
+                    "Value matches none of these sub-schemas: (1:1)\n" +
+                    "- A:\n" +
+                    "    - Value must be exactly equal to \"a\" (1:7)\n" +
+                    "- B:\n" +
+                    "    - Value must be exactly equal to \"b\" (1:7)\n"
+            ),
+            schema = "{ oneOf: [ { title: A, properties: { kind: { const: a } } }, { title: B, properties: { kind: { const: b } } } ] }"
+        )
+    }
+
     @Test
     fun testJsonWithSchemaFailsOnASchemaViolation() {
         assertCommand(

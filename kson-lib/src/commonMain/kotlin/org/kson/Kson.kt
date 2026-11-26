@@ -132,10 +132,14 @@ object Kson {
             }
 
             Message(
-                message = it.message.toString(),
+                message = it.fullText(),
                 severity = severity,
                 start = Position(it.location.start),
-                end = Position(it.location.end)
+                end = Position(it.location.end),
+                headline = it.message.toString(),
+                relatedInformation = it.relatedMessages().map { related ->
+                    RelatedInformation(related.text, Position(related.location.start), Position(related.location.end))
+                }
             )
         }
     }
@@ -404,19 +408,38 @@ enum class TokenType {
 /**
  * Represents a message logged during Kson processing
  */
-class Message internal constructor(val message: String, val severity: MessageSeverity, val start: Position, val end: Position) {
+class Message internal constructor(
+    /** The text of this message: its [headline], then the text of the listings that explain it, if any */
+    val message: String,
+    val severity: MessageSeverity,
+    val start: Position,
+    val end: Position,
+    /** What this message says, without the listings that explain it */
+    val headline: String,
     /**
-     * Render this message as human-readable text. Note that start/end [Position]
-     * are 0-based, while the line and column rendered here are 1-based.
+     * The messages in the listings that explain this one, each once and at its own place: a listing's heading at the
+     * value its union is about, then what the listing lists
+     */
+    val relatedInformation: List<RelatedInformation>
+) {
+    /**
+     * Render this message as human-readable text: its [headline] and where it starts, then the listings that explain
+     * it. Note that start/end [Position] are 0-based, while the line and column rendered here are 1-based.
      */
     fun render(): String =
-        "[$severity] $message at ${start.render1Based()}"
+        "[$severity] $headline at ${start.render1Based()}${message.removePrefix(headline)}"
 
     /**
      * Note: delegates to [render] to avoid seeing only an object identity string.
      */
     override fun toString(): String = render()
 }
+
+/**
+ * A message in a listing that explains a [Message], about what lies from [start] to [end], such as one error a branch
+ * of a failed `oneOf` found, named after that branch
+ */
+class RelatedInformation internal constructor(val message: String, val start: Position, val end: Position)
 
 /**
  * Represents the severity of a [Message]

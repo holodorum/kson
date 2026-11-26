@@ -516,6 +516,24 @@ required: [age]""")
     assert "age" in messages[1]
 
 
+def test_analyze_gives_a_failed_unions_branches_as_related_information():
+    result = Kson.parse_schema(
+        '{"oneOf": [{"title": "A", "properties": {"kind": {"const": "a"}}},'
+        ' {"title": "B", "properties": {"kind": {"const": "b"}}}]}'
+    )
+    assert isinstance(result, SchemaResult.Success)
+
+    errors = Kson.analyze("kind: c", None, result.schema_validator()).errors()
+    assert len(errors) == 1, [error.message() for error in errors]
+    assert errors[0].headline() == 'Value must be one of: "a", "b"'
+    assert [(related.message(), related.start().line(), related.start().column())
+            for related in errors[0].related_information()] == [
+        ('Value matches none of these sub-schemas:', 0, 0),
+        ('A: Value must be exactly equal to "a"', 0, 6),
+        ('B: Value must be exactly equal to "b"', 0, 6),
+    ]
+
+
 def test_parse_schema_validation_errors():
     schema_kson = """type: object
 properties:

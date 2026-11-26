@@ -443,6 +443,27 @@ enum class MessageType(
             return "Other sub-schemas tried:\n$subSchemaErrors"
         }
     },
+    SCHEMA_SUB_SCHEMA_ERROR(MessageSeverity.ERROR) {
+        override fun expectedArgs(): List<String> {
+            return listOf("Sub-schema", "Error")
+        }
+
+        override fun doFormat(parsedArgs: ParsedErrorArgs): String {
+            val subSchema = parsedArgs.getArg("Sub-schema")
+            val error = parsedArgs.getArg("Error")
+            return "$subSchema: $error"
+        }
+    },
+    SCHEMA_SUB_SCHEMA_NO_FURTHER_ERRORS(MessageSeverity.ERROR) {
+        override fun expectedArgs(): List<String> {
+            return listOf("Sub-schema")
+        }
+
+        override fun doFormat(parsedArgs: ParsedErrorArgs): String {
+            val subSchema = parsedArgs.getArg("Sub-schema")
+            return "$subSchema: no errors beyond those reported separately"
+        }
+    },
     SCHEMA_ARRAY_REQUIRED(MessageSeverity.ERROR) {
         override fun expectedArgs(): List<String> {
             return listOf("Schema Property Name")

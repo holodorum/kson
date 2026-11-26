@@ -1,0 +1,538 @@
+package org.kson.schema.validators
+
+import org.kson.parser.Coordinates
+import org.kson.parser.Location
+import org.kson.parser.LoggedMessage
+import org.kson.parser.messages.MessageType.*
+import org.kson.schema.JsonSchemaTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+/**
+ * A failed `oneOf` or `anyOf` lists its branches in listings that explain one error rather than in errors of their
+ * own.  Each listing gives the position of its union's value and names the outer branches it was found in, both in
+ * its text and in its related messages, which a reader can point at one by one.
+ */
+class UnionListingsTest : JsonSchemaTest {
+    /** A shape is a circle, square or triangle: each branch pins `kind`, is closed, and has a title */
+    private val shapes = $$"""
+        {
+          "$schema": "http://json-schema.org/draft-07/schema#",
+          "type": "object",
+          "properties": {
+            "shape": {
+              "oneOf": [
+                { "$ref": "#/$defs/circle" },
+                { "$ref": "#/$defs/square" },
+                { "$ref": "#/$defs/tri" }
+              ]
+            }
+          },
+          "$defs": {
+            "circle": {
+              "title": "Circle",
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["kind", "radius"],
+              "properties": {
+                "kind": { "const": "circle" },
+                "radius": { "type": "number" }
+              }
+            },
+            "square": {
+              "title": "Square",
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["kind", "side"],
+              "properties": {
+                "kind": { "const": "square" },
+                "side": { "type": "number" }
+              }
+            },
+            "tri": {
+              "title": "Tri",
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["kind", "base"],
+              "properties": {
+                "kind": { "const": "tri" },
+                "base": { "type": "number" }
+              }
+            }
+          }
+        }
+    """.trimIndent()
+
+    private fun LoggedMessage.relatedAt() = relatedMessages().map { it.text to it.location.start }
+
+    /** `circel` contradicts every branch's pin, so one error on it explains the whole failure. */
+    @Test
+    fun testATypoInThePinIsOneErrorWithEveryBranchListedBeneathIt() {
+        val errors = assertKsonSchemaErrorAtLocation(
+            """
+                shape:
+                  kind: circel
+                  radius: 3
+            """.trimIndent(),
+            shapes,
+            listOf(SCHEMA_ENUM_VALUE_NOT_ALLOWED),
+            listOf(Location(Coordinates(1, 8), Coordinates(1, 14), 15, 21))
+        )
+
+        assertEquals("Value must be one of: \"circle\", \"square\", \"tri\"", errors[0].message.toString())
+        assertEquals(
+            "Value matches none of these sub-schemas:\n" +
+                "- Circle:\n" +
+                "    - Value must be exactly equal to \"circle\" (2:9)\n" +
+                "- Square:\n" +
+                "    - Value must be exactly equal to \"square\" (2:9)\n" +
+                "    - Additional property 'radius' is not allowed in Square. Allowed properties: kind, side (3:3)\n" +
+                "    - Missing required properties: side (2:3)\n" +
+                "- Tri:\n" +
+                "    - Value must be exactly equal to \"tri\" (2:9)\n" +
+                "    - Additional property 'radius' is not allowed in Tri. Allowed properties: kind, base (3:3)\n" +
+                "    - Missing required properties: base (2:3)",
+            errors[0].related.single().summary.toString()
+        )
+        assertEquals(
+            listOf(
+                "Value matches none of these sub-schemas:" to Coordinates(1, 2),
+                "Circle: Value must be exactly equal to \"circle\"" to Coordinates(1, 8),
+                "Square: Value must be exactly equal to \"square\"" to Coordinates(1, 8),
+                "Square: Additional property 'radius' is not allowed in Square. Allowed properties: kind, side" to
+                    Coordinates(2, 2),
+                "Square: Missing required properties: side" to Coordinates(1, 2),
+                "Tri: Value must be exactly equal to \"tri\"" to Coordinates(1, 8),
+                "Tri: Additional property 'radius' is not allowed in Tri. Allowed properties: kind, base" to
+                    Coordinates(2, 2),
+                "Tri: Missing required properties: base" to Coordinates(1, 2)
+            ),
+            errors[0].relatedAt()
+        )
+    }
+
+    /**
+     * `kind: circle` chooses the circle, whose two errors are reported on their own.  The other branches are
+     * listed once, beneath the first of them, so a reader sees each branch once.
+     */
+    @Test
+    fun testTheFirstOfSeveralErrorsCarriesTheListing() {
+        val errors = assertKsonSchemaErrorAtLocation(
+            """
+                shape:
+                  kind: circle
+                  radiuss: 3
+            """.trimIndent(),
+            shapes,
+            listOf(SCHEMA_ADDITIONAL_PROPERTIES_NOT_ALLOWED, SCHEMA_REQUIRED_PROPERTY_MISSING),
+            listOf(
+                Location(Coordinates(2, 2), Coordinates(2, 9), 24, 31),
+                Location(Coordinates(1, 2), Coordinates(1, 7), 9, 14)
+            )
+        )
+
+        assertEquals(
+            "Additional property 'radiuss' is not allowed in Circle. Allowed properties: kind, radius",
+            errors[0].message.toString()
+        )
+        assertEquals("Missing required properties: radius", errors[1].message.toString())
+        assertEquals(
+            "Other sub-schemas tried:\n" +
+                "- Square:\n" +
+                "    - Value must be exactly equal to \"square\" (2:9)\n" +
+                "    - Additional property 'radiuss' is not allowed in Square. Allowed properties: kind, side (3:3)\n" +
+                "    - Missing required properties: side (2:3)\n" +
+                "- Tri:\n" +
+                "    - Value must be exactly equal to \"tri\" (2:9)\n" +
+                "    - Additional property 'radiuss' is not allowed in Tri. Allowed properties: kind, base (3:3)\n" +
+                "    - Missing required properties: base (2:3)",
+            errors[0].related.single().summary.toString()
+        )
+        assertListings(errors[1])
+    }
+
+    /** The first branch fails only on the shared error, so it is named at the union's value. */
+    @Test
+    fun testABranchWithNoOtherErrorIsNamedAtTheUnion() {
+        val errors = assertKsonSchemaErrors(
+            "description: 99",
+            """
+                anyOf:
+                  - title: Described
+                    properties:
+                      description:
+                        type: string
+                        .
+                      .
+
+                  - title: Required
+                    properties:
+                      description:
+                        type: string
+                        .
+                      .
+                    required:
+                      - required_prop
+            """.trimIndent(),
+            listOf(SCHEMA_VALUE_TYPE_MISMATCH, SCHEMA_ANY_OF_VALIDATION_FAILED)
+        )
+
+        assertListings(errors[0])
+        assertEquals(
+            listOf(
+                "Value matches none of these sub-schemas:" to Coordinates(0, 0),
+                "Described: no errors beyond those reported separately" to Coordinates(0, 0),
+                "Required: Missing required properties: required_prop" to Coordinates(0, 0)
+            ),
+            errors[1].relatedAt()
+        )
+    }
+
+    /** A branch's own failed union is listed by its no-match error, followed by that union's listing. */
+    @Test
+    fun testANestedUnionsListingFollowsItsErrorUnderTheOuterBranch() {
+        val errors = assertKsonSchemaErrors(
+            "z: 1",
+            """
+                oneOf:
+                  - title: P
+                    required:
+                      - p
+                      =
+
+                  - title: Q
+                    oneOf:
+                      - title: Q1
+                        properties:
+                          z:
+                            type: string
+
+                      - title: Q2
+                        properties:
+                          z:
+                            type: boolean
+            """.trimIndent(),
+            listOf(SCHEMA_ONE_OF_VALIDATION_FAILED)
+        )
+
+        assertEquals(
+            listOf(
+                "Value matches none of these sub-schemas:" to Coordinates(0, 0),
+                "P: Missing required properties: p" to Coordinates(0, 0),
+                "Q: Value must match exactly one of the specified schemas" to Coordinates(0, 0),
+                "Q: Value matches none of these sub-schemas:" to Coordinates(0, 0),
+                "Q: Q1: Property 'z': Expected one of: string, but got: integer" to Coordinates(0, 3),
+                "Q: Q2: Property 'z': Expected one of: boolean, but got: integer" to Coordinates(0, 3)
+            ),
+            errors[0].relatedAt()
+        )
+    }
+
+    /** The union's enum error is the error `properties` reports beside it, which so gains the union's listing. */
+    @Test
+    fun testAnErrorReportedBesideAUnionGainsItsListing() {
+        val errors = assertKsonSchemaErrors(
+            "kind: Z",
+            """
+                properties:
+                  kind:
+                    enum:
+                      - A
+                      - B
+                    .
+                  .
+                oneOf:
+                  - title: A
+                    properties:
+                      kind:
+                        const: A
+                        .
+                      .
+
+                  - title: B
+                    properties:
+                      kind:
+                        const: B
+            """.trimIndent(),
+            listOf(SCHEMA_ENUM_VALUE_NOT_ALLOWED)
+        )
+
+        assertEquals(
+            listOf(
+                "Value matches none of these sub-schemas:" to Coordinates(0, 0),
+                "A: Value must be exactly equal to \"A\"" to Coordinates(0, 6),
+                "B: Value must be exactly equal to \"B\"" to Coordinates(0, 6)
+            ),
+            errors[0].relatedAt()
+        )
+    }
+
+    /**
+     * The leading branches X and Y share the enum error on `kind`, which Y explains with its own union's listing: that
+     * listing names Y and gives the position of the union's value, apart from the outer union's listing of Z.
+     */
+    @Test
+    fun testAListingFromABranchNamesTheBranchAndItsUnionsValue() {
+        val errors = assertKsonSchemaErrors(
+            """
+                type: x
+                spec: {kind: Q}
+            """.trimIndent(),
+            """
+                {"oneOf": [
+                  {"title": "X", "required": ["type"], "properties": {"type": {"const": "x"},
+                    "spec": {"properties": {"kind": {"enum": ["A", "B"]}}}}},
+                  {"title": "Y", "required": ["type"], "properties": {"type": {"const": "x"}, "spec": {"oneOf": [
+                    {"title": "A", "properties": {"kind": {"const": "A"}}},
+                    {"title": "B", "properties": {"kind": {"const": "B"}}}
+                  ]}}},
+                  {"title": "Z", "required": ["type", "zz"], "properties": {"type": {"const": "z"}, "zz": {"type": "number"}}}
+                ]}
+            """.trimIndent(),
+            listOf(SCHEMA_ENUM_VALUE_NOT_ALLOWED)
+        )
+
+        assertEquals(
+            "Value must be one of: \"A\", \"B\"\n" +
+                "Y: Value matches none of these sub-schemas: (2:7)\n" +
+                "- A:\n" +
+                "    - Value must be exactly equal to \"A\" (2:14)\n" +
+                "- B:\n" +
+                "    - Value must be exactly equal to \"B\" (2:14)\n" +
+                "Other sub-schemas tried: (1:1)\n" +
+                "- Z:\n" +
+                "    - Value must be exactly equal to \"z\" (1:7)\n" +
+                "    - Missing required properties: zz (1:1)",
+            errors[0].fullText()
+        )
+        assertEquals(
+            listOf(
+                "Y: Value matches none of these sub-schemas:" to Coordinates(1, 6),
+                "Y: A: Value must be exactly equal to \"A\"" to Coordinates(1, 13),
+                "Y: B: Value must be exactly equal to \"B\"" to Coordinates(1, 13),
+                "Other sub-schemas tried:" to Coordinates(0, 0),
+                "Z: Value must be exactly equal to \"z\"" to Coordinates(0, 6),
+                "Z: Missing required properties: zz" to Coordinates(0, 0)
+            ),
+            errors[0].relatedAt()
+        )
+    }
+
+    /** Two unions at one value fail with the same no-match error, which keeps both their listings. */
+    @Test
+    fun testTwoUnionsAtOneValueEachKeepTheirListing() {
+        val errors = assertKsonSchemaErrors(
+            "x: \"hello\"",
+            """
+                {"properties": {"x": {"allOf": [
+                  {"oneOf": [{"title": "N", "type": "number"}, {"title": "B", "type": "boolean"}]},
+                  {"oneOf": [{"title": "N2", "type": "number"}, {"title": "B2", "type": "boolean"}]}
+                ]}}}
+            """.trimIndent(),
+            listOf(SCHEMA_ONE_OF_VALIDATION_FAILED)
+        )
+
+        assertEquals(
+            "Value must match exactly one of the specified schemas\n" +
+                "Value matches none of these sub-schemas: (1:5)\n" +
+                "- N:\n" +
+                "    - Expected one of: number, but got: string (1:5)\n" +
+                "- B:\n" +
+                "    - Expected one of: boolean, but got: string (1:5)\n" +
+                "Value matches none of these sub-schemas: (1:5)\n" +
+                "- N2:\n" +
+                "    - Expected one of: number, but got: string (1:5)\n" +
+                "- B2:\n" +
+                "    - Expected one of: boolean, but got: string (1:5)",
+            errors[0].fullText()
+        )
+        assertEquals(
+            listOf(
+                "Value matches none of these sub-schemas:" to Coordinates(0, 4),
+                "N: Expected one of: number, but got: string" to Coordinates(0, 4),
+                "B: Expected one of: boolean, but got: string" to Coordinates(0, 4),
+                "N2: Expected one of: number, but got: string" to Coordinates(0, 4),
+                "B2: Expected one of: boolean, but got: string" to Coordinates(0, 4)
+            ),
+            errors[0].relatedAt()
+        )
+    }
+
+    /**
+     * Unions three deep each list their other branches under the innermost no-match error, each listing naming the
+     * branches it was found in and giving its own union's value.
+     */
+    @Test
+    fun testListingsFromThreeLevelsKeepTheirUnionsApart() {
+        val errors = assertKsonSchemaErrors(
+            "v: {w: \"s\"}",
+            """
+                {"oneOf": [
+                  {"title": "L1a", "properties": {"v": {"oneOf": [
+                    {"title": "L2a", "properties": {"w": {"oneOf": [{"title": "L3a", "type": "number"}, {"title": "L3b", "type": "boolean"}]}}},
+                    {"title": "L2b", "required": ["q"]}
+                  ]}}},
+                  {"title": "L1b", "required": ["r"]}
+                ]}
+            """.trimIndent(),
+            listOf(SCHEMA_ONE_OF_VALIDATION_FAILED)
+        )
+
+        assertEquals(
+            "Value must match exactly one of the specified schemas\n" +
+                "L1a: L2a: Value matches none of these sub-schemas: (1:9)\n" +
+                "- L3a:\n" +
+                "    - Expected one of: number, but got: string (1:9)\n" +
+                "- L3b:\n" +
+                "    - Expected one of: boolean, but got: string (1:9)\n" +
+                "L1a: Other sub-schemas tried: (1:4)\n" +
+                "- L2b:\n" +
+                "    - Missing required properties: q (1:4)\n" +
+                "Other sub-schemas tried: (1:1)\n" +
+                "- L1b:\n" +
+                "    - Missing required properties: r (1:1)",
+            errors[0].fullText()
+        )
+        assertEquals(
+            listOf(
+                "L1a: L2a: Value matches none of these sub-schemas:" to Coordinates(0, 8),
+                "L1a: L2a: L3a: Expected one of: number, but got: string" to Coordinates(0, 8),
+                "L1a: L2a: L3b: Expected one of: boolean, but got: string" to Coordinates(0, 8),
+                "L1a: Other sub-schemas tried:" to Coordinates(0, 3),
+                "L1a: L2b: Missing required properties: q" to Coordinates(0, 3),
+                "Other sub-schemas tried:" to Coordinates(0, 0),
+                "L1b: Missing required properties: r" to Coordinates(0, 0)
+            ),
+            errors[0].relatedAt()
+        )
+    }
+
+    /** `kind: o1` and `t: i1` each choose a branch, and both unions list their other branch under the one error. */
+    @Test
+    fun testAPinnedUnionInsideAPinnedBranchKeepsBothOtherBranchesApart() {
+        val errors = assertKsonSchemaErrors(
+            """
+                kind: o1
+                s:
+                  t: i1
+            """.trimIndent(),
+            """
+                {"oneOf": [
+                  {"title": "O1", "required": ["kind"], "properties": {"kind": {"const": "o1"}, "s": {"oneOf": [
+                    {"title": "I1", "required": ["t", "need1"], "properties": {"t": {"const": "i1"}}},
+                    {"title": "I2", "required": ["t", "need2"], "properties": {"t": {"const": "i2"}}}
+                  ]}}},
+                  {"title": "O2", "required": ["kind", "other"], "properties": {"kind": {"const": "o2"}}}
+                ]}
+            """.trimIndent(),
+            listOf(SCHEMA_REQUIRED_PROPERTY_MISSING)
+        )
+
+        assertEquals(
+            "Missing required properties: need1\n" +
+                "O1: Other sub-schemas tried: (3:3)\n" +
+                "- I2:\n" +
+                "    - Value must be exactly equal to \"i2\" (3:6)\n" +
+                "    - Missing required properties: need2 (3:3)\n" +
+                "Other sub-schemas tried: (1:1)\n" +
+                "- O2:\n" +
+                "    - Value must be exactly equal to \"o2\" (1:7)\n" +
+                "    - Missing required properties: other (1:1)",
+            errors[0].fullText()
+        )
+        assertEquals(
+            listOf(
+                "O1: Other sub-schemas tried:" to Coordinates(2, 2),
+                "O1: I2: Value must be exactly equal to \"i2\"" to Coordinates(2, 5),
+                "O1: I2: Missing required properties: need2" to Coordinates(2, 2),
+                "Other sub-schemas tried:" to Coordinates(0, 0),
+                "O2: Value must be exactly equal to \"o2\"" to Coordinates(0, 6),
+                "O2: Missing required properties: other" to Coordinates(0, 0)
+            ),
+            errors[0].relatedAt()
+        )
+    }
+
+    /**
+     * Both untitled outer branches reject `kind: Z`, and each explains it with a union of its own.  Both listings
+     * stay, each naming its branch, and what reads the same at the same place is one related message.
+     */
+    @Test
+    fun testBranchesThatExplainASharedErrorDifferentlyKeepBothListings() {
+        val errors = assertKsonSchemaErrors(
+            "spec: {kind: Z}",
+            """
+                {"oneOf": [
+                  {"properties": {"spec": {"oneOf": [
+                    {"title": "A", "properties": {"kind": {"const": "A"}}},
+                    {"title": "B", "properties": {"kind": {"const": "B"}}}
+                  ]}}},
+                  {"properties": {"spec": {"anyOf": [
+                    {"title": "A", "properties": {"kind": {"const": "A"}}},
+                    {"title": "B", "properties": {"kind": {"const": "B"}}, "required": ["extra"]}
+                  ]}}}
+                ]}
+            """.trimIndent(),
+            listOf(SCHEMA_ENUM_VALUE_NOT_ALLOWED)
+        )
+
+        assertEquals(
+            "Value must be one of: \"A\", \"B\"\n" +
+                "JSON Object Schema: Value matches none of these sub-schemas: (1:7)\n" +
+                "- A:\n" +
+                "    - Value must be exactly equal to \"A\" (1:14)\n" +
+                "- B:\n" +
+                "    - Value must be exactly equal to \"B\" (1:14)\n" +
+                "JSON Object Schema: Value matches none of these sub-schemas: (1:7)\n" +
+                "- A:\n" +
+                "    - Value must be exactly equal to \"A\" (1:14)\n" +
+                "- B:\n" +
+                "    - Value must be exactly equal to \"B\" (1:14)\n" +
+                "    - Missing required properties: extra (1:7)",
+            errors[0].fullText()
+        )
+        assertEquals(
+            listOf(
+                "JSON Object Schema: Value matches none of these sub-schemas:" to Coordinates(0, 6),
+                "JSON Object Schema: A: Value must be exactly equal to \"A\"" to Coordinates(0, 13),
+                "JSON Object Schema: B: Value must be exactly equal to \"B\"" to Coordinates(0, 13),
+                "JSON Object Schema: B: Missing required properties: extra" to Coordinates(0, 6)
+            ),
+            errors[0].relatedAt()
+        )
+    }
+
+    /** A dependency schema's error says which property it depends on, and keeps the listing that explains it. */
+    @Test
+    fun testADependencySchemasErrorKeepsItsListing() {
+        val errors = assertKsonSchemaErrors(
+            """
+                a: 1
+                kind: Z
+            """.trimIndent(),
+            """
+                dependencies:
+                  a:
+                    oneOf:
+                      - title: A
+                        properties:
+                          kind:
+                            const: A
+                            .
+                          .
+
+                      - title: B
+                        properties:
+                          kind:
+                            const: B
+            """.trimIndent(),
+            listOf(SCHEMA_DEPENDENCIES_SCHEMA_ERROR)
+        )
+
+        assertEquals(
+            "Error from 'a' dependency schema: 'Value must be one of: \"A\", \"B\"'",
+            errors[0].message.toString()
+        )
+        assertListings(errors[0], SCHEMA_SUB_SCHEMA_ERRORS)
+    }
+}

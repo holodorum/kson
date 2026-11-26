@@ -119,9 +119,13 @@ if (yamlResult instanceof Result.Success) {
   - `SchemaResult.Failure`: Contains `errors` property with the errors
 
 - **`Message`**: A single error or warning
-  - `message`: the text of the error
+  - `message`: the text of the error, then the text of the listings that explain it, such as what each branch of a
+    failed `oneOf` found
   - `severity`: a `MessageSeverity`
   - `start` / `end`: `Position`s marking the span the error covers
+  - `headline`: the text of the error alone, without the listings
+  - `relatedInformation`: a `KtList` of the messages in those listings, each with its own `message`, `start` and
+    `end`: a listing's heading at the value its union is about, then what the listing lists
 
 ### Reading errors
 

@@ -79,7 +79,13 @@ export class KsonTextDocumentService {
         clientCapabilities: ClientCapabilities
     ) {
         this.formattingService = new FormattingService();
-        this.diagnosticService = new DiagnosticService(distributionId);
+        // LSP 3.18 added `relatedInformation` to the capability for pulled diagnostics, which this server answers; an
+        // earlier client declares it only for published diagnostics, and a diagnostic is the same either way
+        const textDocument = clientCapabilities.textDocument;
+        this.diagnosticService = new DiagnosticService(
+            distributionId,
+            textDocument?.diagnostic?.relatedInformation ?? textDocument?.publishDiagnostics?.relatedInformation ?? false
+        );
         this.semanticTokensService = new SemanticTokensService();
         this.codeLensService = new CodeLensService();
         this.documentHighlightService = new DocumentHighlightService();

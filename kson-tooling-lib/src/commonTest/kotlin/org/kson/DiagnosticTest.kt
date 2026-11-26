@@ -1,6 +1,7 @@
 package org.kson
 
 import org.kson.tooling.DiagnosticMessage
+import org.kson.tooling.DiagnosticRelatedInformation
 import org.kson.tooling.DiagnosticSeverity
 import org.kson.tooling.KsonTooling
 import org.kson.tooling.Range
@@ -260,5 +261,141 @@ class DiagnosticTest {
         val diagnostics = validateDocument("key: \"value\" extra")
         assertEquals(1, diagnostics.size)
         assertEquals(DiagnosticSeverity.ERROR, diagnostics[0].severity)
+    }
+
+    /** A shape is a circle, square or triangle: each branch pins `kind`, is closed, and has a title */
+    private val shapes = $$"""
+        {
+          "$schema": "http://json-schema.org/draft-07/schema#",
+          "type": "object",
+          "properties": {
+            "shape": {
+              "oneOf": [
+                { "$ref": "#/$defs/circle" },
+                { "$ref": "#/$defs/square" },
+                { "$ref": "#/$defs/tri" }
+              ]
+            }
+          },
+          "$defs": {
+            "circle": {
+              "title": "Circle",
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["kind", "radius"],
+              "properties": {
+                "kind": { "const": "circle" },
+                "radius": { "type": "number" }
+              }
+            },
+            "square": {
+              "title": "Square",
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["kind", "side"],
+              "properties": {
+                "kind": { "const": "square" },
+                "side": { "type": "number" }
+              }
+            },
+            "tri": {
+              "title": "Tri",
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["kind", "base"],
+              "properties": {
+                "kind": { "const": "tri" },
+                "base": { "type": "number" }
+              }
+            }
+          }
+        }
+    """.trimIndent()
+
+    /** One typo in the pinned value is one diagnostic, explained by what each branch found */
+    @Test
+    fun testATypoInAUnionsPinIsOneDiagnosticWithEachBranchAsRelatedInformation() {
+        val diagnostics = validateDocument(
+            """
+                shape:
+                  kind: circel
+                  radius: 3
+            """.trimIndent(),
+            shapes
+        )
+
+        val diagnostic = diagnostics.single()
+        assertEquals("Value must be one of: \"circle\", \"square\", \"tri\"", diagnostic.message)
+        assertEquals(Range(1, 8, 1, 14), diagnostic.range)
+        assertEquals(
+            listOf(
+                DiagnosticRelatedInformation("Value matches none of these sub-schemas:", Range(1, 2, 1, 7)),
+                DiagnosticRelatedInformation("Circle: Value must be exactly equal to \"circle\"", Range(1, 8, 1, 14)),
+                DiagnosticRelatedInformation("Square: Value must be exactly equal to \"square\"", Range(1, 8, 1, 14)),
+                DiagnosticRelatedInformation(
+                    "Square: Additional property 'radius' is not allowed in Square. Allowed properties: kind, side",
+                    Range(2, 2, 2, 8)
+                ),
+                DiagnosticRelatedInformation("Square: Missing required properties: side", Range(1, 2, 1, 7)),
+                DiagnosticRelatedInformation("Tri: Value must be exactly equal to \"tri\"", Range(1, 8, 1, 14)),
+                DiagnosticRelatedInformation(
+                    "Tri: Additional property 'radius' is not allowed in Tri. Allowed properties: kind, base",
+                    Range(2, 2, 2, 8)
+                ),
+                DiagnosticRelatedInformation("Tri: Missing required properties: base", Range(1, 2, 1, 7))
+            ),
+            diagnostic.relatedInformation
+        )
+        assertEquals(
+            "Value must be one of: \"circle\", \"square\", \"tri\"\n" +
+                "Value matches none of these sub-schemas: (2:3)\n" +
+                "- Circle:\n" +
+                "    - Value must be exactly equal to \"circle\" (2:9)\n" +
+                "- Square:\n" +
+                "    - Value must be exactly equal to \"square\" (2:9)\n" +
+                "    - Additional property 'radius' is not allowed in Square. Allowed properties: kind, side (3:3)\n" +
+                "    - Missing required properties: side (2:3)\n" +
+                "- Tri:\n" +
+                "    - Value must be exactly equal to \"tri\" (2:9)\n" +
+                "    - Additional property 'radius' is not allowed in Tri. Allowed properties: kind, base (3:3)\n" +
+                "    - Missing required properties: base (2:3)",
+            diagnostic.messageWithRelatedInformation
+        )
+    }
+
+    /** `kind: circle` chooses the circle: one diagnostic per mistake, the first explained by the other branches */
+    @Test
+    fun testAMisspelledKeyInAChosenBranchIsOneDiagnosticPerMistake() {
+        val diagnostics = validateDocument(
+            """
+                shape:
+                  kind: circle
+                  radiuss: 3
+            """.trimIndent(),
+            shapes
+        )
+
+        assertEquals(
+            listOf(
+                "Additional property 'radiuss' is not allowed in Circle. Allowed properties: kind, radius" to
+                    Range(2, 2, 2, 9),
+                "Missing required properties: radius" to Range(1, 2, 1, 7)
+            ),
+            diagnostics.map { it.message to it.range }
+        )
+        assertEquals(
+            listOf(
+                "Other sub-schemas tried:",
+                "Square: Value must be exactly equal to \"square\"",
+                "Square: Additional property 'radiuss' is not allowed in Square. Allowed properties: kind, side",
+                "Square: Missing required properties: side",
+                "Tri: Value must be exactly equal to \"tri\"",
+                "Tri: Additional property 'radiuss' is not allowed in Tri. Allowed properties: kind, base",
+                "Tri: Missing required properties: base"
+            ),
+            diagnostics[0].relatedInformation.map { it.message }
+        )
+        assertEquals(emptyList(), diagnostics[1].relatedInformation)
+        assertEquals(diagnostics[1].message, diagnostics[1].messageWithRelatedInformation)
     }
 }

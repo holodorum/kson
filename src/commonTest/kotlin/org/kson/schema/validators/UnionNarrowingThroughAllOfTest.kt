@@ -63,10 +63,11 @@ class UnionNarrowingThroughAllOfTest : JsonSchemaTest {
                               action:
                                 const: store
             """.trimIndent(),
-            // `Item`'s own `oneOf`, led by the enum error, lists its branches, then the outer `anyOf` lists `Group`
-            listOf(SCHEMA_ENUM_VALUE_NOT_ALLOWED, SCHEMA_SUB_SCHEMA_ERRORS, SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
+            listOf(SCHEMA_ENUM_VALUE_NOT_ALLOWED)
         )
 
+        // `Item`'s own `oneOf` lists its branches under the enum error, then the outer `anyOf` lists `Group`
+        assertListings(errors[0], SCHEMA_SUB_SCHEMA_ERRORS, SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
         assertContains(errors[0].message.toString(), "read")
         assertFalse(errors[0].message.toString().contains("members"))
         assertEquals(
@@ -75,7 +76,7 @@ class UnionNarrowingThroughAllOfTest : JsonSchemaTest {
                 "    - Additional property 'mode' is not allowed. Allowed properties: name, members (1:1)\n" +
                 "    - Additional property 'action' is not allowed. Allowed properties: name, members (2:1)\n" +
                 "    - Missing required properties: members (1:1)",
-            errors[2].message.toString()
+            errors[0].related[1].summary.toString()
         )
     }
 
@@ -84,9 +85,10 @@ class UnionNarrowingThroughAllOfTest : JsonSchemaTest {
         val errors = assertKsonSchemaErrors(
             """kind: "a"""",
             dualBranchAllOfUnion,
-            listOf(SCHEMA_REQUIRED_PROPERTY_MISSING, SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
+            listOf(SCHEMA_REQUIRED_PROPERTY_MISSING)
         )
 
+        assertListings(errors[0], SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
         assertContains(errors[0].message.toString(), "needs_a")
         assertFalse(errors[0].message.toString().contains("needs_b"))
     }
@@ -96,10 +98,11 @@ class UnionNarrowingThroughAllOfTest : JsonSchemaTest {
         val errors = assertKsonSchemaErrors(
             """kind: "c"""",
             dualBranchAllOfUnion,
-            listOf(SCHEMA_ENUM_VALUE_NOT_ALLOWED, SCHEMA_SUB_SCHEMA_ERRORS)
+            listOf(SCHEMA_ENUM_VALUE_NOT_ALLOWED)
         )
 
         assertContains(errors[0].message.toString(), "\"a\", \"b\"")
+        assertListings(errors[0], SCHEMA_SUB_SCHEMA_ERRORS)
     }
 
     /** Two branches, each pinning `kind` to its own `const` one `allOf` hop down, over a shared base. */
@@ -178,10 +181,11 @@ class UnionNarrowingThroughAllOfTest : JsonSchemaTest {
                     required:
                       - needs_b
             """.trimIndent(),
-            listOf(SCHEMA_REQUIRED_PROPERTY_MISSING, SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
+            listOf(SCHEMA_REQUIRED_PROPERTY_MISSING)
         )
 
         assertEquals("Missing required properties: needs_b", errors[0].message.toString())
+        assertListings(errors[0], SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
     }
 
     @Test
@@ -215,7 +219,7 @@ class UnionNarrowingThroughAllOfTest : JsonSchemaTest {
                     required:
                       - needs_composed
             """.trimIndent(),
-            listOf(SCHEMA_ONE_OF_VALIDATION_FAILED, SCHEMA_SUB_SCHEMA_ERRORS)
+            listOf(SCHEMA_ONE_OF_VALIDATION_FAILED)
         )
 
         assertEquals(
@@ -225,7 +229,7 @@ class UnionNarrowingThroughAllOfTest : JsonSchemaTest {
                 "    - Value must be exactly equal to \"A\" (1:8)\n" +
                 "- Plain:\n" +
                 "    - Missing required properties: needs_plain (1:1)",
-            errors[1].message.toString()
+            errors[0].related.single().summary.toString()
         )
     }
 
@@ -265,10 +269,11 @@ class UnionNarrowingThroughAllOfTest : JsonSchemaTest {
                           - a
                           - b
             """.trimIndent(),
-            listOf(SCHEMA_REQUIRED_PROPERTY_MISSING, SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
+            listOf(SCHEMA_REQUIRED_PROPERTY_MISSING)
         )
 
         assertEquals("Missing required properties: needs_c", errors[0].message.toString())
+        assertListings(errors[0], SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
     }
 
     @Test
@@ -361,13 +366,15 @@ class UnionNarrowingThroughAllOfTest : JsonSchemaTest {
 
     private fun assertLoneRequiredPinNarrows(union: String) {
         val eliminated = assertKsonSchemaErrors(
-            """kind: "B"""", union, listOf(SCHEMA_REQUIRED_PROPERTY_MISSING, SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
+            """kind: "B"""", union, listOf(SCHEMA_REQUIRED_PROPERTY_MISSING)
         )
         assertEquals("Missing required properties: needs_plain", eliminated[0].message.toString())
+        assertListings(eliminated[0], SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
 
         val selected = assertKsonSchemaErrors(
-            """kind: "A"""", union, listOf(SCHEMA_REQUIRED_PROPERTY_MISSING, SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
+            """kind: "A"""", union, listOf(SCHEMA_REQUIRED_PROPERTY_MISSING)
         )
         assertEquals("Missing required properties: needs_pinned", selected[0].message.toString())
+        assertListings(selected[0], SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
     }
 }

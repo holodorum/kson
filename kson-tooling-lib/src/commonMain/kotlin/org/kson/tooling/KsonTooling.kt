@@ -483,8 +483,25 @@ enum class StructuralRangeKind {
 
 /**
  * A diagnostic message from document validation.
+ *
+ * @param relatedInformation The messages in the listings that explain this one, each once and at its own place in
+ *   the document: a listing's heading at the value its union is about, then what the listing lists, such as what each
+ *   branch of a failed `oneOf` found
+ * @param messageWithRelatedInformation [message] followed by those listings as text, for clients that can't show
+ *   related information
  */
-data class DiagnosticMessage(val message: String, val severity: DiagnosticSeverity, val range: Range)
+data class DiagnosticMessage(
+    val message: String,
+    val severity: DiagnosticSeverity,
+    val range: Range,
+    val relatedInformation: List<DiagnosticRelatedInformation>,
+    val messageWithRelatedInformation: String
+)
+
+/**
+ * A message in a listing that explains a [DiagnosticMessage], about what is at [range].
+ */
+data class DiagnosticRelatedInformation(val message: String, val range: Range)
 
 /**
  * Severity of a diagnostic message.

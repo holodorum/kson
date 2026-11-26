@@ -129,11 +129,9 @@ private fun Dependency.report(messageSink: MessageSink, mode: ValidationMode) {
 private fun SchemaDependency.report(messageSink: MessageSink, mode: ValidationMode) {
     if (evaluation.passes(mode)) return
     val requiredByName = requiredBy.propName.value
-    MessageSink().also { evaluation.report(it, mode) }.loggedMessages().forEach { message ->
-        messageSink.error(
-            message.location,
-            MessageType.SCHEMA_DEPENDENCIES_SCHEMA_ERROR.create(requiredByName, message.message.toString())
-        )
+    MessageSink().also { evaluation.report(it, mode) }.loggedMessages().forEach { logged ->
+        val message = MessageType.SCHEMA_DEPENDENCIES_SCHEMA_ERROR.create(requiredByName, logged.message.toString())
+        messageSink.log(logged.copy(message = message))
     }
 }
 
@@ -141,4 +139,4 @@ private fun Ref.report(messageSink: MessageSink, mode: ValidationMode) {
     if (target != null) target.report(messageSink, mode) else messageSink.log(unresolved)
 }
 
-private fun MessageSink.log(messages: List<LoggedMessage>) = messages.forEach { error(it.location, it.message) }
+private fun MessageSink.log(messages: List<LoggedMessage>) = messages.forEach { log(it) }

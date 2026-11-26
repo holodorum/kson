@@ -114,8 +114,7 @@ class OneOfPresenceUnionTest : JsonSchemaTest {
                       - child
             """.trimIndent(),
             listOf(
-                SCHEMA_REQUIRED_PROPERTY_MISSING,
-                SCHEMA_OTHER_SUB_SCHEMA_ERRORS
+                SCHEMA_REQUIRED_PROPERTY_MISSING
             )
         )
 
@@ -125,7 +124,7 @@ class OneOfPresenceUnionTest : JsonSchemaTest {
             "Other sub-schemas tried:\n" +
                 "- JSON Object Schema:\n" +
                 "    - Missing required properties: value (1:1)",
-            errors[1].message.toString()
+            errors[0].related.single().summary.toString()
         )
     }
 
@@ -140,8 +139,7 @@ class OneOfPresenceUnionTest : JsonSchemaTest {
             """.trimIndent(),
             presenceUnion,
             listOf(
-                SCHEMA_REQUIRED_PROPERTY_MISSING,
-                SCHEMA_OTHER_SUB_SCHEMA_ERRORS
+                SCHEMA_REQUIRED_PROPERTY_MISSING
             )
         )
 
@@ -151,7 +149,7 @@ class OneOfPresenceUnionTest : JsonSchemaTest {
             "Other sub-schemas tried:\n" +
                 "- JSON Object Schema:\n" +
                 "    - Missing required properties: selector_b, needs_b (1:1)",
-            errors[1].message.toString()
+            errors[0].related.single().summary.toString()
         )
     }
 
@@ -204,13 +202,12 @@ class OneOfPresenceUnionTest : JsonSchemaTest {
                       - gamma
             """.trimIndent(),
             listOf(
-                SCHEMA_ONE_OF_VALIDATION_FAILED,
-                SCHEMA_SUB_SCHEMA_ERRORS,
-                SCHEMA_OTHER_SUB_SCHEMA_ERRORS
+                SCHEMA_ONE_OF_VALIDATION_FAILED
             )
         )
 
-        val report = errors[1].message.toString()
+        assertListings(errors[0], SCHEMA_SUB_SCHEMA_ERRORS, SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
+        val report = errors[0].related[0].summary.toString()
         assertContains(report, "BranchA")
         assertContains(report, "BranchB")
         assertFalse(report.contains("BranchC"))
@@ -218,7 +215,7 @@ class OneOfPresenceUnionTest : JsonSchemaTest {
             "Other sub-schemas tried:\n" +
                 "- BranchC:\n" +
                 "    - Missing required properties: gamma (1:1)",
-            errors[2].message.toString()
+            errors[0].related[1].summary.toString()
         )
     }
 
@@ -230,12 +227,11 @@ class OneOfPresenceUnionTest : JsonSchemaTest {
             """.trimIndent(),
             presenceUnion,
             listOf(
-                SCHEMA_ONE_OF_VALIDATION_FAILED,
-                SCHEMA_SUB_SCHEMA_ERRORS
+                SCHEMA_ONE_OF_VALIDATION_FAILED
             )
         )
 
-        val report = errors[1].message.toString()
+        val report = errors[0].related.single().summary.toString()
         assertContains(report, "selector_a")
         assertContains(report, "selector_b")
     }
@@ -248,17 +244,16 @@ class OneOfPresenceUnionTest : JsonSchemaTest {
             """.trimIndent(),
             loneOptionalPinUnion,
             listOf(
-                SCHEMA_ENUM_VALUE_NOT_ALLOWED,
-                SCHEMA_OTHER_SUB_SCHEMA_ERRORS
+                SCHEMA_ENUM_VALUE_NOT_ALLOWED
             ),
             listOf(
                 // the `grantType` value `password`
-                Location(Coordinates(0, 64), Coordinates(0, 72), 64, 72),
-                Location(Coordinates(0, 0), Coordinates(0, 5), 0, 5)
+                Location(Coordinates(0, 64), Coordinates(0, 72), 64, 72)
             )
         )
 
         assertEquals("Value must be one of: \"client_credentials\", \"authorization_code\"", errors[0].message.toString())
+        assertListings(errors[0], SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
     }
 
     @Test
@@ -270,8 +265,7 @@ class OneOfPresenceUnionTest : JsonSchemaTest {
             """.trimIndent(),
             loneOptionalPinUnion,
             listOf(
-                SCHEMA_ONE_OF_VALIDATION_FAILED,
-                SCHEMA_SUB_SCHEMA_ERRORS
+                SCHEMA_ONE_OF_VALIDATION_FAILED
             )
         )
 
@@ -282,7 +276,7 @@ class OneOfPresenceUnionTest : JsonSchemaTest {
                 "- OAuthAuth:\n" +
                 "    - Additional property 'apiKey' is not allowed in OAuthAuth. Allowed properties: clientId, clientSecret, grantType (1:1)\n" +
                 "    - Missing required properties: clientId, clientSecret (1:1)",
-            errors[1].message.toString()
+            errors[0].related.single().summary.toString()
         )
     }
 
@@ -327,12 +321,12 @@ class OneOfPresenceUnionTest : JsonSchemaTest {
                       - gamma
             """.trimIndent(),
             listOf(
-                SCHEMA_REQUIRED_PROPERTY_MISSING,
-                SCHEMA_OTHER_SUB_SCHEMA_ERRORS
+                SCHEMA_REQUIRED_PROPERTY_MISSING
             )
         )
 
         assertEquals("Missing required properties: alpha", errors[0].message.toString())
+        assertListings(errors[0], SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
     }
 
     /**
@@ -377,8 +371,7 @@ class OneOfPresenceUnionTest : JsonSchemaTest {
                       - detail_b
             """.trimIndent(),
             listOf(
-                SCHEMA_REQUIRED_PROPERTY_MISSING,
-                SCHEMA_OTHER_SUB_SCHEMA_ERRORS
+                SCHEMA_REQUIRED_PROPERTY_MISSING
             )
         )
 
@@ -388,7 +381,7 @@ class OneOfPresenceUnionTest : JsonSchemaTest {
             "Other sub-schemas tried:\n" +
                 "- B:\n" +
                 "    - Missing required properties: needs_b, detail_b (1:1)",
-            errors[1].message.toString()
+            errors[0].related.single().summary.toString()
         )
     }
 
@@ -449,13 +442,12 @@ class OneOfPresenceUnionTest : JsonSchemaTest {
                       - bucket
             """.trimIndent(),
             listOf(
-                SCHEMA_ONE_OF_VALIDATION_FAILED,
-                SCHEMA_SUB_SCHEMA_ERRORS,
-                SCHEMA_OTHER_SUB_SCHEMA_ERRORS
+                SCHEMA_ONE_OF_VALIDATION_FAILED
             )
         )
 
-        val report = errors[1].message.toString()
+        assertListings(errors[0], SCHEMA_SUB_SCHEMA_ERRORS, SCHEMA_OTHER_SUB_SCHEMA_ERRORS)
+        val report = errors[0].related[0].summary.toString()
         assertContains(report, "Kubernetes")
         assertContains(report, "Lambda")
         assertFalse(report.contains("Static"))
@@ -463,7 +455,7 @@ class OneOfPresenceUnionTest : JsonSchemaTest {
             "Other sub-schemas tried:\n" +
                 "- Static:\n" +
                 "    - Missing required properties: kind, bucket (1:1)",
-            errors[2].message.toString()
+            errors[0].related[1].summary.toString()
         )
     }
 }

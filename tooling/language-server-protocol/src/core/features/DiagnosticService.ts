@@ -2,11 +2,13 @@ import {
     Diagnostic,
     DiagnosticSeverity,
     DocumentDiagnosticReport,
+    DocumentUri,
+    Range,
     RelatedFullDocumentDiagnosticReport
 } from 'vscode-languageserver';
 import {KsonDocument} from '../document/KsonDocument';
 import {isKsonSchemaDocument} from '../document/KsonSchemaDocument';
-import {KsonTooling, DiagnosticMessage, DiagnosticSeverity as KtSeverity} from 'kson-tooling';
+import {KsonTooling, DiagnosticMessage, DiagnosticSeverity as KtSeverity, Range as KtRange} from 'kson-tooling';
 
 /**
  * Service responsible for providing diagnostic information for Kson documents.
@@ -14,7 +16,11 @@ import {KsonTooling, DiagnosticMessage, DiagnosticSeverity as KtSeverity} from '
  */
 export class DiagnosticService {
 
-    constructor(private readonly distributionId: string) {}
+    /**
+     * @param relatedInformationSupport Whether the client shows a diagnostic's related information.  Only then do
+     *   diagnostics carry it; every other client reads it at the end of the diagnostic's message.
+     */
+    constructor(private readonly distributionId: string, private readonly relatedInformationSupport: boolean) {}
 
     createDocumentDiagnosticReport(document: KsonDocument | null | undefined): DocumentDiagnosticReport {
         const diagnostics = document ? this.getDiagnostics(document) : [];
@@ -34,20 +40,32 @@ export class DiagnosticService {
             .validateDocument(toolingDoc, schemaToolingDoc ?? null)
             .asJsReadonlyArrayView();
 
-        return messages.map(msg => this.toDiagnostic(msg));
+        return messages.map(msg => this.toDiagnostic(msg, document.uri));
     }
 
-    private toDiagnostic(msg: DiagnosticMessage): Diagnostic {
-        return {
-            range: {
-                start: {line: msg.range.startLine, character: msg.range.startColumn},
-                end: {line: msg.range.endLine, character: msg.range.endColumn}
-            },
+    private toDiagnostic(msg: DiagnosticMessage, uri: DocumentUri): Diagnostic {
+        const diagnostic: Diagnostic = {
+            range: toRange(msg.range),
             severity: msg.severity === KtSeverity.ERROR
                 ? DiagnosticSeverity.Error
                 : DiagnosticSeverity.Warning,
             source: this.distributionId,
-            message: msg.message
+            message: this.relatedInformationSupport ? msg.message : msg.messageWithRelatedInformation
         };
+        const relatedInformation = msg.relatedInformation.asJsReadonlyArrayView();
+        if (this.relatedInformationSupport && relatedInformation.length > 0) {
+            diagnostic.relatedInformation = relatedInformation.map(related => ({
+                location: {uri, range: toRange(related.range)},
+                message: related.message
+            }));
+        }
+        return diagnostic;
     }
+}
+
+function toRange(range: KtRange): Range {
+    return {
+        start: {line: range.startLine, character: range.startColumn},
+        end: {line: range.endLine, character: range.endColumn}
+    };
 }
