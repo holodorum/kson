@@ -15,10 +15,10 @@ import kotlin.test.*
 /**
  * Tests for combinator/conditional branch narrowing during schema navigation.
  *
- * Narrowing is doc-aware and lives entirely in [org.kson.tooling.navigation.SchemaNavigator]
- * (`SchemaNavigator.flatten`): each oneOf/anyOf/if-then branch is dropped
- * where it is reached if it contradicts the document at that level.  These tests exercise
- * that narrowing directly via navigation, without going through the full public API.
+ * Narrowing is doc-aware: [org.kson.tooling.navigation.SchemaNavigator] (`SchemaNavigator.flatten`)
+ * drops each oneOf/anyOf/if-then branch where it is reached if the document rules it out at that
+ * level.  These tests exercise that narrowing directly via navigation, without going through the
+ * full public API.
  */
 class SchemaBranchNarrowingTest : SchemaCompletionTest {
 
@@ -55,6 +55,10 @@ class SchemaBranchNarrowingTest : SchemaCompletionTest {
         val prop = properties.propertyLookup[propertyName] as? KsonObject ?: return null
         return (prop.propertyLookup[fieldName] as? KsonString)?.value
     }
+
+    /** The `type` each surviving schema declares, in the order navigation returned them. */
+    private fun declaredTypes(schemas: List<KsonValue>): List<String> =
+        schemas.mapNotNull { ((it as? KsonObject)?.propertyLookup?.get("type") as? KsonString)?.value }
 
     /** Union of `properties` keys offered across all surviving branches — the completion candidates. */
     private fun offeredPropertyNames(schemas: List<KsonValue>): Set<String> =
@@ -131,7 +135,7 @@ class SchemaBranchNarrowingTest : SchemaCompletionTest {
     fun testGetValidSchemas_partiallyFilledDiscriminatedSubObject_offersRemainingModelProps() {
         // `integration` set and `params` partially filled inside allOf[Base, oneOf[...]]: the matching
         // Model must still offer its remaining properties — its own `required` is incompleteness, not
-        // a contradiction, so the branch survives partial validation.
+        // a contradiction, so the branch stays open.
         val document = """
             config:
               integration: ALPHA
@@ -178,9 +182,9 @@ class SchemaBranchNarrowingTest : SchemaCompletionTest {
     }
 
     @Test
-    fun testGetValidSchemas_unknownDiscriminatorValue_resolvesToNoModel_guardrail() {
-        // GUARDRAIL: an integration value matching no branch's `const` resolves to no Model at all —
-        // every oneOf branch is actively contradicted, so none survive to offer params.
+    fun testGetValidSchemas_unknownDiscriminatorValue_keepsEveryModelOpen_guardrail() {
+        // GUARDRAIL: an integration value matching no branch's `const` says the value is wrong, not which
+        // Model was meant, so every oneOf branch stays open to offer its params.
         val document = """
             config:
               integration: NOT_A_REAL_VALUE
@@ -189,17 +193,118 @@ class SchemaBranchNarrowingTest : SchemaCompletionTest {
         """.trimIndent()
 
         val schemas = getValidSchemasForDocument(discriminatedConfigSchema(), document, JsonPointer("/config/params"))
-        val offered = offeredPropertyNames(schemas)
-        assertTrue(
-            "job_type" !in offered && "workspace_id" !in offered && "region" !in offered,
-            "No Model's props should be offered for an unknown discriminator, got: $offered"
-        )
+        assertEquals(setOf("job_type", "workspace_id", "region"), offeredPropertyNames(schemas))
+    }
+
+    @Test
+    fun testGetValidSchemas_nestedLoneBranchItsPinRejects_keepsTheOuterBranchOpen() {
+        val schema = """
+            {
+              "anyOf": [
+                { "oneOf": [{ "properties": { "kind": { "const": "circle" }, "radius": { "type": "number" } } }] }
+              ]
+            }
+        """
+
+        val schemas = getValidSchemasForDocument(schema, "kind: circel", JsonPointer("/radius"))
+        assertEquals(listOf("number"), declaredTypes(schemas))
+    }
+
+    @Test
+    fun testGetValidSchemas_selectedBranchAfterACatchAll_keepsSchemaOrder() {
+        val schema = """
+            {
+              "anyOf": [
+                { "properties": { "note": { "type": "string" } } },
+                { "properties": { "kind": { "const": "circle" }, "note": { "type": "number" } } }
+              ]
+            }
+        """
+
+        val schemas = getValidSchemasForDocument(schema, "kind: circle", JsonPointer("/note"))
+        assertEquals(listOf("string", "number"), declaredTypes(schemas))
+    }
+
+    @Test
+    fun testGetValidSchemas_branchThatDoesNotCompile_staysOpen() {
+        val schema = """
+            {
+              "oneOf": [
+                { "${'$'}ref": "#/missing", "properties": { "a": { "type": "string" } } },
+                { "type": "array", "properties": { "a": { "type": "number" } } }
+              ]
+            }
+        """
+
+        val schemas = getValidSchemasForDocument(schema, "a: 1", JsonPointer("/a"))
+        assertEquals(listOf("string"), declaredTypes(schemas))
+    }
+
+    @Test
+    fun testGetValidSchemas_unionInAnAllOfMemberAfterOneThatDoesNotCompile_isNarrowed() {
+        val schema = $$"""
+            {
+              "allOf": [
+                { "$ref": "#/missing" },
+                {
+                  "oneOf": [
+                    { "properties": { "kind": { "const": "circle" }, "radius": { "type": "number" } } },
+                    { "properties": { "kind": { "const": "square" }, "side": { "type": "number" } } }
+                  ]
+                }
+              ]
+            }
+        """
+
+        assertEquals(setOf("kind", "radius"), offeredPropertyNames(getValidSchemasForDocument(schema, "kind: circle")))
+    }
+
+    @Test
+    fun testGetValidSchemas_unionsInThenAndElse_areNarrowedByTheirOwnOutcome() {
+        val schema = """
+            {
+              "if": { "properties": { "mode": { "const": "shape" } }, "required": ["mode"] },
+              "then": { "oneOf": [${ShapeSchemas.openCircle}, ${ShapeSchemas.openSquare}] },
+              "else": {
+                "oneOf": [
+                  { "properties": { "kind": { "const": "dog" }, "bark": {} } },
+                  { "properties": { "kind": { "const": "cat" }, "meow": {} } }
+                ]
+              }
+            }
+        """
+
+        assertEquals(setOf("kind", "radius"), offeredPropertyNames(getValidSchemasForDocument(schema, "mode: shape\nkind: circle")))
+        assertEquals(setOf("kind", "meow"), offeredPropertyNames(getValidSchemasForDocument(schema, "mode: pet\nkind: cat")))
+    }
+
+    @Test
+    fun testGetValidSchemas_unionUnderADraft2020_12RefWithKeywordsBesideIt_isNarrowed() {
+        val schema = $$"""
+            {
+              "$schema": "https://json-schema.org/draft/2020-12/schema",
+              "properties": { "shape": { "$ref": "#/$defs/shape", "required": ["kind"] } },
+              "$defs": {
+                "shape": {
+                  "oneOf": [
+                    { "properties": { "kind": { "const": "circle" }, "radius": { "type": "number" } } },
+                    { "properties": { "kind": { "const": "square" }, "side": { "type": "number" } } }
+                  ]
+                }
+              }
+            }
+        """
+
+        fun offeredAtShape(document: String) =
+            offeredPropertyNames(getValidSchemasForDocument(schema, document, JsonPointer("/shape")))
+        assertEquals(setOf("kind", "radius"), offeredAtShape("shape: { kind: circle }"))
+        assertEquals(setOf("kind", "radius", "side"), offeredAtShape("shape: { kind: circel }"))
     }
 
     @Test
     fun testGetValidSchemas_presentValueOfWrongType_dropsBranch_guardrail() {
         // GUARDRAIL: `integration` is declared `type: string` in Base; a number actively contradicts
-        // it, dropping the whole anyOf branch even in partial mode, so no Model props are offered.
+        // it, which rules the whole anyOf branch out, so no Model props are offered.
         val document = """
             config:
               integration: 5
@@ -543,11 +648,10 @@ class SchemaBranchNarrowingTest : SchemaCompletionTest {
     }
 
     @Test
-    fun testGetValidSchemas_whenEveryBranchContradictsSiblings_dropsAllBranches() {
+    fun testGetValidSchemas_whenEveryBranchContradictsSiblings_keepsAllBranches() {
         // Branches gate on `kind` const. Document says `kind: gamma`, which matches
-        // neither branch. Completing /payload, sibling-compat filtering must drop
-        // both branches' payload schemas — no silent fallback to the unfiltered set,
-        // which would surface completions from incompatible branches.
+        // neither branch: a mistake that doesn't say which branch was meant, so both
+        // branches' payload schemas stay open.
         val schema = """
             oneOf:
               - properties:
@@ -572,8 +676,8 @@ class SchemaBranchNarrowingTest : SchemaCompletionTest {
         val survivingPayloadTypes = validSchemas.mapNotNull { (it as? KsonObject)?.propertyLookup?.get("type") as? KsonString }
             .map { it.value }
         assertEquals(
-            emptyList(), survivingPayloadTypes,
-            "No branch's payload schema should survive when sibling kind matches no branch's const"
+            listOf("string", "number"), survivingPayloadTypes,
+            "Every branch's payload schema should stay open when sibling kind matches no branch's const"
         )
     }
 
@@ -736,7 +840,8 @@ class SchemaBranchNarrowingTest : SchemaCompletionTest {
 
     @Test
     fun testNestedUnionLoneConstMidTypingKeepsOuterBranch() {
-        // Partial validation reports only the branch without the const, whose error on the half-typed value is forgiven.
+        // A string rules out the number branch, but the const decides nothing while its value is typed, so the outer
+        // branch holding the union stays open.
         val schema = outerUnionWithConfig(
             """
                 oneOf:

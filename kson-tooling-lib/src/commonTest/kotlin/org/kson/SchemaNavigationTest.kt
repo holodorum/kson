@@ -1125,4 +1125,22 @@ class SchemaNavigationTest {
         assertEquals("string", ((other.value as InternalKsonObject).propertyLookup["type"] as? InternalKsonString)?.value)
         assertEquals("sub/root.json", other.schema.baseUri.toString())
     }
+
+    @Test
+    fun documentDrivenAssessmentKeepsAlternativesThroughReferenceCycles() {
+        val schema = $$"""
+            { '$defs': { A: { allOf: [{ '$ref': '#/$defs/A' }] } },
+              anyOf: [
+                { if: { '$ref': '#/$defs/A' },
+                  then: { properties: { result: { type: number } } },
+                  else: { properties: { result: { type: string } } } },
+                { properties: { result: { type: boolean } } }
+              ] }
+        """.trimIndent()
+        val results = navigateSchemaFull(schema, listOf("result"), "{}")
+        assertEquals(
+            listOf("number", "string", "boolean"),
+            results.map { ((it.value as InternalKsonObject).propertyLookup.getValue("type") as InternalKsonString).value }
+        )
+    }
 }

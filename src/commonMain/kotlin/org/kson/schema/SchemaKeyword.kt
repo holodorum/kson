@@ -58,6 +58,9 @@ internal class KeywordContext(
 
     val title: String? get() = (properties["title"] as? KsonString)?.value
 
+    /** Whether a string `$ref` in [schema] hides the keywords beside it */
+    val refHidesSiblings: Boolean get() = schema.draft.refHidesSiblings
+
     /** Whether a `$ref` in [schema] doesn't resolve, which makes compiling [schema] return null */
     var isNoSchema = false
         private set

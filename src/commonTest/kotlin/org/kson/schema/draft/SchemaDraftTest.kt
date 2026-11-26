@@ -57,7 +57,7 @@ class SchemaDraftTest {
         return assertNotNull(schema)
     }
 
-    private fun accepts(schema: JsonSchema, instance: String): Boolean = schema.isValid(value(instance), MessageSink())
+    private fun accepts(schema: JsonSchema, instance: String): Boolean = SchemaEvaluator().evaluate(schema, value(instance)).valid
 
     private fun validationMessages(schema: JsonSchema, instance: String): List<MessageType> {
         val messageSink = MessageSink()

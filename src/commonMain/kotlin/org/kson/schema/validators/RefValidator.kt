@@ -17,11 +17,13 @@ import org.kson.value.navigation.json_pointer.fragmentPointer
  *   declares no `title`, and names this `$ref` in cycle messages
  * @param [sameInstanceSchemas] the schemas on the way to this `$ref` that validate the same instance, including the
  *   schema that contains this `$ref`
+ * @param [hidesSiblings] whether this `$ref` hides the keywords beside it, so that its schema applies only [target]
  */
 internal class RefValidator(
     private val target: SchemaNode,
     private val ref: KsonString,
-    private val sameInstanceSchemas: SameInstanceSchemas
+    private val sameInstanceSchemas: SameInstanceSchemas,
+    internal val hidesSiblings: Boolean
 ) : SchemaApplicator {
     private val chainEnd: SchemaNode by lazy { target.indexedDocuments.resolveRefIfPresent(target) }
 

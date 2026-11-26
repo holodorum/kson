@@ -18,7 +18,7 @@ internal object RefKeyword : SchemaKeyword(setOf($$"$ref")) {
                 return null
             }
         }
-        return RefValidator(target, ref, context.sameInstanceSchemas)
+        return RefValidator(target, ref, context.sameInstanceSchemas, context.refHidesSiblings)
     }
 }
 

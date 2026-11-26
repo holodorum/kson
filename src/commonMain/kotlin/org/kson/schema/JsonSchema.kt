@@ -28,17 +28,7 @@ sealed interface JsonSchema: Validator {
   fun descriptionWithDefault(): String
 
   override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) =
-    SchemaEvaluator().evaluate(this, ksonValue).report(messageSink, sourceContext.mode)
-}
-
-internal fun JsonSchema.isValid(
-  ksonValue: KsonValue,
-  messageSink: MessageSink,
-  sourceContext: SourceContext = SourceContext()
-): Boolean {
-  val numErrors = messageSink.loggedMessages().size
-  validate(ksonValue, messageSink, sourceContext)
-  return messageSink.loggedMessages().size == numErrors
+    SchemaEvaluator().evaluate(this, ksonValue).report(messageSink)
 }
 
 /**

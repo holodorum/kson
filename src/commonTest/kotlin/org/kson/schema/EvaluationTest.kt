@@ -4,7 +4,6 @@ import org.kson.KsonCore
 import org.kson.parser.LoggedMessage
 import org.kson.parser.MessageSink
 import org.kson.parser.messages.MessageType
-import org.kson.validation.ValidationMode
 import org.kson.value.EmbedBlock
 import org.kson.value.KsonList
 import org.kson.value.KsonObject
@@ -33,8 +32,8 @@ class EvaluationTest {
         return SchemaEvaluator().evaluate(assertNotNull(schema), value(instanceSource))
     }
 
-    private fun reported(evaluation: Evaluation, mode: ValidationMode = ValidationMode.FULL): List<MessageType> =
-        MessageSink().also { evaluation.report(it, mode) }.loggedMessages().map { it.message.type }
+    private fun reported(evaluation: Evaluation): List<MessageType> =
+        MessageSink().also { evaluation.report(it) }.loggedMessages().map { it.message.type }
 
     private fun failuresOf(step: Step): List<MessageType> = assertIs<Asserted>(step).failures.map { it.message.type }
 
@@ -46,7 +45,6 @@ class EvaluationTest {
             assertIs<Asserted>(rejected.steps.single()).failures
         )
         assertFalse(rejected.valid)
-        assertFalse(rejected.partialOk)
 
         val accepted = evaluate("true", "a: 1")
         assertEquals(emptyList(), accepted.steps)
@@ -72,25 +70,6 @@ class EvaluationTest {
     }
 
     @Test
-    fun aFailureMoreInputCanRepairIsReportedOnlyForAFinishedDocument() {
-        val repairable = evaluate("required: [a]", "b: 1")
-        assertFalse(repairable.valid)
-        assertTrue(repairable.partialOk)
-        assertEquals(listOf(MessageType.SCHEMA_REQUIRED_PROPERTY_MISSING), reported(repairable))
-        assertEquals(emptyList(), reported(repairable, ValidationMode.PARTIAL))
-
-        val contradicted = evaluate(
-            """
-                required: [a]
-                maxProperties: 0
-            """,
-            "b: 1"
-        )
-        assertFalse(contradicted.partialOk)
-        assertEquals(listOf(MessageType.SCHEMA_OBJECT_TOO_MANY_PROPERTIES), reported(contradicted, ValidationMode.PARTIAL))
-    }
-
-    @Test
     fun anAnyOfThatOneBranchPassesRecordsTheOthersToo() {
         val evaluation = evaluate("anyOf: [{ type: number }, { type: string }, { minimum: 5 }]", "1")
         val union = assertIs<Union>(evaluation.steps.single())
@@ -105,15 +84,13 @@ class EvaluationTest {
     }
 
     @Test
-    fun aOneOfThatTwoBranchesPassRecordsBothAndFailsOnlyAFinishedDocument() {
+    fun aOneOfThatTwoBranchesPassRecordsBothAndFails() {
         val evaluation = evaluate("oneOf: [{ type: number }, { minimum: 0 }, { type: string }]", "1")
         val union = assertIs<Union>(evaluation.steps.single())
 
         assertEquals(listOf(true, true, false), union.branches.map { it.valid })
         assertFalse(evaluation.valid)
-        assertTrue(evaluation.partialOk)
         assertEquals(listOf(MessageType.SCHEMA_ONE_OF_MULTIPLE_MATCHES), reported(evaluation))
-        assertEquals(emptyList(), reported(evaluation, ValidationMode.PARTIAL))
     }
 
     @Test
@@ -124,9 +101,7 @@ class EvaluationTest {
         assertTrue(not.negated.valid)
         assertEquals(listOf(emptyList(), emptyList()), not.negated.steps.map(::failuresOf))
         assertFalse(evaluation.valid)
-        assertTrue(evaluation.partialOk)
         assertEquals(listOf(MessageType.SCHEMA_NOT_VALIDATION_FAILED), reported(evaluation))
-        assertEquals(emptyList(), reported(evaluation, ValidationMode.PARTIAL))
     }
 
     @Test
@@ -184,7 +159,7 @@ class EvaluationTest {
                 LoggedMessage(b.propName.location, MessageType.SCHEMA_ADDITIONAL_PROPERTY_SCHEMA_MISMATCH.create("b", "Count")),
                 LoggedMessage(b.propValue.location, MessageType.SCHEMA_VALUE_TYPE_MISMATCH.create("", "number", "string"))
             ),
-            MessageSink().also { evaluation.report(it, ValidationMode.FULL) }.loggedMessages()
+            MessageSink().also { evaluation.report(it) }.loggedMessages()
         )
     }
 
@@ -232,19 +207,18 @@ class EvaluationTest {
         assertEquals(listOf(true, false), items.additional.map { it.valid })
         assertEquals(
             listOf(LoggedMessage(x.location, MessageType.SCHEMA_VALUE_TYPE_MISMATCH.create("", "number", "string"))),
-            MessageSink().also { evaluation.report(it, ValidationMode.FULL) }.loggedMessages()
+            MessageSink().also { evaluation.report(it) }.loggedMessages()
         )
     }
 
     @Test
-    fun aContainsRecordsEveryItemAndFailsOnlyAFinishedDocument() {
+    fun aContainsRecordsEveryItemAndFailsWithoutAMatchingOne() {
         val matching = assertIs<Contains>(evaluate("contains: { type: string }", "[1, a, b]").steps.single())
         assertEquals(listOf(false, true, true), matching.items.map { it.valid })
 
         val missing = evaluate("contains: { type: string }", "[1, 2]")
         assertEquals(listOf(false, false), assertIs<Contains>(missing.steps.single()).items.map { it.valid })
         assertEquals(listOf(MessageType.SCHEMA_CONTAINS_VALIDATION_FAILED), reported(missing))
-        assertEquals(emptyList(), reported(missing, ValidationMode.PARTIAL))
     }
 
     @Test
@@ -256,7 +230,7 @@ class EvaluationTest {
         assertEquals(listOf("ab", "abc"), names.map { assertIs<KsonString>(it.instance).value })
         assertEquals(
             listOf(LoggedMessage(abc.location, MessageType.SCHEMA_STRING_LENGTH_TOO_LONG.create("2", "3"))),
-            MessageSink().also { evaluation.report(it, ValidationMode.FULL) }.loggedMessages()
+            MessageSink().also { evaluation.report(it) }.loggedMessages()
         )
     }
 
@@ -271,7 +245,7 @@ class EvaluationTest {
                 MessageType.SCHEMA_REQUIRED_PROPERTY_MISSING.create("b", ""),
                 MessageType.SCHEMA_OBJECT_TOO_MANY_PROPERTIES.create("0", "1")
             ).map { MessageType.SCHEMA_DEPENDENCIES_SCHEMA_ERROR.create("a", it.toString()) },
-            MessageSink().also { evaluation.report(it, ValidationMode.FULL) }.loggedMessages().map { it.message }
+            MessageSink().also { evaluation.report(it) }.loggedMessages().map { it.message }
         )
     }
 
@@ -282,9 +256,7 @@ class EvaluationTest {
 
         assertEquals(
             listOf(LoggedMessage(a.location, MessageType.SCHEMA_MISSING_REQUIRED_DEPENDENCIES.create("a", "b"))),
-            MessageSink().also { evaluation.report(it, ValidationMode.FULL) }.loggedMessages()
+            MessageSink().also { evaluation.report(it) }.loggedMessages()
         )
-        assertTrue(evaluation.partialOk)
-        assertEquals(emptyList(), reported(evaluation, ValidationMode.PARTIAL))
     }
 }

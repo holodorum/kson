@@ -655,4 +655,301 @@ class SchemaInfoLocationTest {
 
         assertEquals("N", getInfoAtCaret(schema, "<caret>note: 1")?.trim())
     }
+
+    @Test
+    fun testGetSchemaInfoAtLocation_eachItemOfADraft2020_12ItemsSchemaKeepsTheBranchesItLeavesOpen() {
+        val schema = $$"""
+            {
+              "$schema": "https://json-schema.org/draft/2020-12/schema",
+              "properties": {
+                "shapes": { "items": { "oneOf": [$${ShapeSchemas.openCircle}, $${ShapeSchemas.openSquare}] } }
+              }
+            }
+        """
+
+        val inASquare = getInfoAtCaret(schema, "shapes: [{ kind: square, <caret>side: 1 }, { kind: circle, side: 1 }]")
+        assertNotNull(inASquare)
+        assertContains(inASquare, "Side in mm")
+        assertEquals("", getInfoAtCaret(schema, "shapes: [{ kind: square, side: 1 }, { kind: circle, <caret>side: 1 }]"))
+        val besideATypo = getInfoAtCaret(schema, "shapes: [{ kind: circel, <caret>radius: 3 }]")
+        assertNotNull(besideATypo)
+        assertContains(besideATypo, "Radius in mm")
+    }
+
+    private fun assertSiblingOfTypoKeepsItsInfo(schema: String) {
+        val hoverInfo = getInfoAtCaret(schema, """
+            shape:
+              kind: circel
+              <caret>radius: 3
+        """.trimIndent())
+
+        assertNotNull(hoverInfo)
+        assertContains(hoverInfo, "Radius in mm")
+    }
+
+    @Test
+    fun testGetSchemaInfoAtLocation_siblingOfTypoedDiscriminator() {
+        assertSiblingOfTypoKeepsItsInfo(ShapeSchemas.union)
+    }
+
+    @Test
+    fun testGetSchemaInfoAtLocation_siblingOfTypoedDiscriminator_nestedUnion() {
+        assertSiblingOfTypoKeepsItsInfo(ShapeSchemas.nestedUnion)
+    }
+
+    private fun assertTypoedDiscriminatorShowsEveryBranchsInfo(schema: String) {
+        val hoverInfo = getInfoAtCaret(schema, """
+            shape:
+              <caret>kind: circel
+              radius: 3
+        """.trimIndent())
+
+        assertNotNull(hoverInfo)
+        assertContains(hoverInfo, "circle kind")
+        assertContains(hoverInfo, "square kind")
+        assertContains(hoverInfo, "tri kind")
+    }
+
+    @Test
+    fun testGetSchemaInfoAtLocation_typoedDiscriminator() {
+        assertTypoedDiscriminatorShowsEveryBranchsInfo(ShapeSchemas.union)
+    }
+
+    @Test
+    fun testGetSchemaInfoAtLocation_typoedDiscriminator_nestedUnion() {
+        assertTypoedDiscriminatorShowsEveryBranchsInfo(ShapeSchemas.nestedUnion)
+    }
+
+    private fun assertDiscriminatorKeepsItsInfoBesideUnknownKey(schema: String) {
+        val hoverInfo = getInfoAtCaret(schema, """
+            shape:
+              <caret>kind: circle
+              radiuss: 3
+        """.trimIndent())
+
+        assertNotNull(hoverInfo)
+        assertContains(hoverInfo, "circle kind")
+        assertFalse(hoverInfo.contains("square kind"), "Only the selected branch applies, got: $hoverInfo")
+    }
+
+    @Test
+    fun testGetSchemaInfoAtLocation_discriminatorBesideUnknownKey() {
+        assertDiscriminatorKeepsItsInfoBesideUnknownKey(ShapeSchemas.union)
+    }
+
+    @Test
+    fun testGetSchemaInfoAtLocation_discriminatorBesideUnknownKey_nestedUnion() {
+        assertDiscriminatorKeepsItsInfoBesideUnknownKey(ShapeSchemas.nestedUnion)
+    }
+
+    private fun assertUnionPropertyShowsTheSelectedBranchBesideUnknownKey(schema: String) {
+        val hoverInfo = getInfoAtCaret(schema, """
+            <caret>shape:
+              kind: circle
+              radiuss: 3
+        """.trimIndent())
+
+        assertNotNull(hoverInfo)
+        assertContains(hoverInfo, "round")
+        assertFalse(hoverInfo.contains("boxy"), "Only the selected branch applies, got: $hoverInfo")
+    }
+
+    @Test
+    fun testGetSchemaInfoAtLocation_unionPropertyBesideUnknownKey() {
+        assertUnionPropertyShowsTheSelectedBranchBesideUnknownKey(ShapeSchemas.union)
+    }
+
+    @Test
+    fun testGetSchemaInfoAtLocation_unionPropertyBesideUnknownKey_nestedUnion() {
+        assertUnionPropertyShowsTheSelectedBranchBesideUnknownKey(ShapeSchemas.nestedUnion)
+    }
+
+    private fun assertWrongTypedValueKeepsItsInfo(schema: String) {
+        val hoverInfo = getInfoAtCaret(schema, """
+            shape:
+              kind: circle
+              <caret>radius: big
+        """.trimIndent())
+
+        assertNotNull(hoverInfo)
+        assertContains(hoverInfo, "Radius in mm")
+    }
+
+    @Test
+    fun testGetSchemaInfoAtLocation_wrongTypedValueUnderItsDiscriminator() {
+        assertWrongTypedValueKeepsItsInfo(ShapeSchemas.union)
+    }
+
+    @Test
+    fun testGetSchemaInfoAtLocation_wrongTypedValueUnderItsDiscriminator_nestedUnion() {
+        assertWrongTypedValueKeepsItsInfo(ShapeSchemas.nestedUnion)
+    }
+
+    @Test
+    fun testGetSchemaInfoAtLocation_catchAllBranchStaysBesideASelectedOne() {
+        val schema = """
+            {
+              "anyOf": [
+                { "properties": { "kind": { "const": "circle" } } },
+                { "properties": { "kind": { "const": "square" } } },
+                { "properties": { "note": { "type": "string", "description": "A free note" } } }
+              ]
+            }
+        """
+
+        val hoverInfo = getInfoAtCaret(schema, """
+            kind: circle
+            <caret>note: hi
+        """.trimIndent())
+
+        assertNotNull(hoverInfo)
+        assertContains(hoverInfo, "A free note")
+    }
+
+    @Test
+    fun testGetSchemaInfoAtLocation_catchAllBranchTheDocumentContradictsIsDropped() {
+        val schema = """
+            {
+              "anyOf": [
+                { "properties": { "kind": { "const": "circle" } } },
+                { "properties": { "kind": { "const": "square" } } },
+                { "properties": { "note": { "type": "number", "description": "A numeric note" } } }
+              ]
+            }
+        """
+
+        assertEquals(
+            "",
+            getInfoAtCaret(schema, """
+                kind: circle
+                <caret>note: hi
+            """.trimIndent())
+        )
+    }
+
+    @Test
+    fun testGetSchemaInfoAtLocation_typoBesideABranchThatRejectsTheDocument() {
+        for ((sibling, schema) in ShapeSchemas.rejectingBesidePinnedBranches) {
+            val hoverInfo = getInfoAtCaret(schema, """
+                kind: circel
+                <caret>radius: 3
+            """.trimIndent())
+
+            assertNotNull(hoverInfo, "beside $sibling")
+            assertContains(hoverInfo, "Radius in mm", message = "beside $sibling")
+        }
+    }
+
+    @Test
+    fun testGetSchemaInfoAtLocation_typoBesideACatchAllThatAcceptsTheDocument() {
+        val schema = """{ "anyOf": [${ShapeSchemas.openCircle}, ${ShapeSchemas.openSquare}, ${ShapeSchemas.catchAll}] }"""
+
+        assertEquals(
+            "",
+            getInfoAtCaret(schema, """
+                kind: circel
+                <caret>radius: 3
+            """.trimIndent()),
+            "The catch-all is the only branch left open, and it doesn't declare radius"
+        )
+        val hoverInfo = getInfoAtCaret(schema, """
+            kind: circel
+            <caret>note: hi
+        """.trimIndent())
+        assertNotNull(hoverInfo)
+        assertContains(hoverInfo, "A free note")
+    }
+
+    @Test
+    fun testGetSchemaInfoAtLocation_selectedBranchStaysOpenThoughAnotherFitsBetter() {
+        val schema = """
+            {
+              "oneOf": [
+                {
+                  "properties": {
+                    "enabled": { "const": true },
+                    "size": { "type": "number", "description": "Size as a number" }
+                  }
+                },
+                {
+                  "properties": {
+                    "enabled": { "type": "boolean" },
+                    "size": { "type": "string", "description": "Size as a name" }
+                  }
+                }
+              ]
+            }
+        """
+
+        val hoverInfo = getInfoAtCaret(schema, """
+            enabled: true
+            <caret>size: big
+        """.trimIndent())
+
+        assertNotNull(hoverInfo)
+        assertContains(hoverInfo, "Size as a number")
+        assertContains(hoverInfo, "Size as a name")
+    }
+
+    @Test
+    fun testGetSchemaInfoAtLocation_wrongTypedValueInASelectedBranchBesideACatchAll() {
+        val schema = """{ "anyOf": [${ShapeSchemas.openCircle}, ${ShapeSchemas.catchAll}] }"""
+
+        val hoverInfo = getInfoAtCaret(schema, """
+            kind: circle
+            <caret>radius: big
+        """.trimIndent())
+
+        assertNotNull(hoverInfo)
+        assertContains(hoverInfo, "Radius in mm")
+    }
+
+    private fun assertTypoInsideKeepsTheHoldingBranchOpen(schema: String, documentWithCaret: String, expected: String) {
+        val hoverInfo = getInfoAtCaret(schema, documentWithCaret)
+
+        assertNotNull(hoverInfo)
+        assertContains(hoverInfo, expected)
+    }
+
+    @Test
+    fun testGetSchemaInfoAtLocation_typoUnderAdditionalProperties() {
+        assertTypoInsideKeepsTheHoldingBranchOpen(
+            """
+                {
+                  "oneOf": [
+                    { "type": "string" },
+                    { "additionalProperties": { "oneOf": [${ShapeSchemas.openCircle}, ${ShapeSchemas.openSquare}] } }
+                  ]
+                }
+            """,
+            """
+                foo:
+                  kind: circel
+                  <caret>radius: 3
+            """.trimIndent(),
+            "Radius in mm"
+        )
+    }
+
+    @Test
+    fun testGetSchemaInfoAtLocation_typoUnderDependencies() {
+        assertTypoInsideKeepsTheHoldingBranchOpen(
+            """
+                {
+                  "oneOf": [
+                    { "type": "string" },
+                    {
+                      "properties": { "foo": { "description": "The foo" } },
+                      "dependencies": { "foo": { "oneOf": [${ShapeSchemas.openCircle}, ${ShapeSchemas.openSquare}] } }
+                    }
+                  ]
+                }
+            """,
+            """
+                <caret>foo: 1
+                kind: circel
+            """.trimIndent(),
+            "The foo"
+        )
+    }
 }

@@ -9,7 +9,6 @@ import org.kson.schema.DecisionTestSupport.rulesOutBranch
 import org.kson.schema.DecisionTestSupport.schema
 import org.kson.schema.DecisionTestSupport.value
 import org.kson.validation.SourceContext
-import org.kson.validation.ValidationMode
 import org.kson.value.KsonList
 import org.kson.value.KsonObject
 import org.kson.value.KsonValue
@@ -136,16 +135,14 @@ class SchemaConditionTest {
     }
 
     @Test
-    fun uniquenessDiagnosticsKeepTheirArrayAnchorInBothValidationModes() {
+    fun uniquenessDiagnosticsKeepTheirArrayAnchor() {
         val unique = schema("uniqueItems: true")
         val document = value("[1, 1]")
-        for (mode in ValidationMode.entries) {
-            val sink = MessageSink()
-            unique.validate(document, sink, SourceContext(mode = mode))
-            val message = sink.loggedMessages().single()
-            assertEquals(document.location, message.location)
-            assertEquals(MessageType.SCHEMA_ARRAY_ITEMS_NOT_UNIQUE.create(), message.message)
-        }
+        val sink = MessageSink()
+        unique.validate(document, sink, SourceContext())
+        val message = sink.loggedMessages().single()
+        assertEquals(document.location, message.location)
+        assertEquals(MessageType.SCHEMA_ARRAY_ITEMS_NOT_UNIQUE.create(), message.message)
     }
 
     @Test

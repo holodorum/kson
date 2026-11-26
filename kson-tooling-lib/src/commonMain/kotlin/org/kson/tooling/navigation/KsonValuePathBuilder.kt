@@ -61,7 +61,7 @@ private const val PROBE_KEY = "probe"
  * [placeholderLocation] is only populated for completion (where the half-typed value must not
  * disqualify the schema branches it selects among); it is null for definition/hover lookups,
  * which treat the committed value at the caret as authoritative.  During narrowing the navigator
- * forgives validation errors raised inside this span, so the half-typed value never disqualifies a branch.
+ * reads this span as still being typed, so the half-typed value never disqualifies a branch.
  *
  * [caretPastValueToken] is true when the caret sits at or beyond a committed string value's
  * close-quote token — the "value is finished" position (`key: 'value'|`) used to stop offering

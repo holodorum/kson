@@ -6,9 +6,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * Narrowing only orders a [org.kson.validation.ValidationMode.FULL] union failure report: whatever
- * leads, every branch's errors stay visible.  Each test is a shape whose lead alone would leave a
- * branch's errors out.
+ * Narrowing only orders a union failure report: whatever leads, every branch's errors stay visible.  Each test is
+ * a shape whose lead alone would leave a branch's errors out.
  */
 class UnionNarrowingHidesNothingTest : JsonSchemaTest {
     @Test

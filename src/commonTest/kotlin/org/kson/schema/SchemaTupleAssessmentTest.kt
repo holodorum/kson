@@ -6,7 +6,6 @@ import org.kson.schema.DecisionTestSupport.rulesOutBranch
 import org.kson.schema.DecisionTestSupport.schema
 import org.kson.schema.DecisionTestSupport.value
 import org.kson.validation.SourceContext
-import org.kson.validation.ValidationMode
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -95,11 +94,9 @@ class SchemaTupleAssessmentTest {
     @Test
     fun ordinaryValidationStillAcceptsMissingTuplePositions() {
         for (source in listOf("items: [{ const: dog }]", "items: [false]")) {
-            for (mode in ValidationMode.entries) {
-                val sink = MessageSink()
-                schema(source).validate(value("[]"), sink, SourceContext(mode = mode))
-                assertEquals(emptyList(), sink.loggedMessages(), "$source in $mode")
-            }
+            val sink = MessageSink()
+            schema(source).validate(value("[]"), sink, SourceContext())
+            assertEquals(emptyList(), sink.loggedMessages(), source)
         }
     }
 }

@@ -7,7 +7,6 @@ import org.kson.schema.DecisionTestSupport.rulesOutBranch
 import org.kson.schema.DecisionTestSupport.schema
 import org.kson.schema.DecisionTestSupport.value
 import org.kson.validation.SourceContext
-import org.kson.validation.ValidationMode
 import org.kson.value.EmbedBlock
 import org.kson.value.KsonList
 import org.kson.value.KsonObject
@@ -74,22 +73,14 @@ class SchemaKeywordAssessmentTest {
     }
 
     @Test
-    fun fullAndPartialDiagnosticsKeepTheirContentsAndAnchors() {
+    fun diagnosticsKeepTheirContentsAndAnchors() {
         for (case in failures) {
-            val compiled = schema(case.schema)
             val document = value(case.document)
-            for (mode in ValidationMode.entries) {
-                val sink = MessageSink()
-                compiled.validate(document, sink, SourceContext(mode = mode))
-                val messages = sink.loggedMessages()
-                if (mode == ValidationMode.PARTIAL && case.incomplete) {
-                    assertTrue(messages.isEmpty(), case.schema)
-                } else {
-                    val diagnostic = messages.single()
-                    assertEquals(document.location, diagnostic.location, case.schema)
-                    assertEquals(case.type.create(*case.details.toTypedArray()), diagnostic.message, case.schema)
-                }
-            }
+            val sink = MessageSink()
+            schema(case.schema).validate(document, sink, SourceContext())
+            val diagnostic = sink.loggedMessages().single()
+            assertEquals(document.location, diagnostic.location, case.schema)
+            assertEquals(case.type.create(*case.details.toTypedArray()), diagnostic.message, case.schema)
         }
     }
 

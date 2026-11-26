@@ -2966,4 +2966,513 @@ class SchemaCompletionLocationTest {
         assertCompletionLabels(draft2020Schema, "{nested: {<caret>}}", setOf("nestedSibling", "inherited"))
         assertCompletionLabels(draft7Schema, "{\n  <caret>\n}", setOf("inherited"))
     }
+
+    @Test
+    fun testEachItemOfADraft2020_12ItemsSchemaKeepsTheBranchesItLeavesOpen() {
+        val schema = $$"""
+            {
+              "$schema": "https://json-schema.org/draft/2020-12/schema",
+              "properties": {
+                "shapes": { "items": { "oneOf": [$${ShapeSchemas.openCircle}, $${ShapeSchemas.openSquare}] } }
+              }
+            }
+        """
+
+        assertCompletionLabels(schema, "shapes: [{ kind: square, side: 1 }, { kind: circle, <caret> }]", setOf("radius"))
+        assertCompletionLabels(schema, "shapes: [{ kind: circel, radius: 3, <caret> }]", setOf("side"))
+    }
+
+    /** A key without its `:` is not a property yet, so the branch that forbids other keys stays open. */
+    @Test
+    fun testHalfTypedKeyKeepsTheClosedBranchItIsTypedIntoOpen() {
+        val schema = """{ "oneOf": [${ShapeSchemas.closedCircle}, ${ShapeSchemas.closedSquare}] }"""
+
+        for (document in listOf("radius: 3\nki<caret>", "{ radius: 3, ki<caret> }", """{ "radius": 3, "ki<caret>" }""")) {
+            assertEquals(setOf("kind"), getCompletionsAtCaret(schema, document).map { it.label }.toSet(), document)
+        }
+    }
+
+    @Test
+    fun missingTupleInputKeepsContainingUnionCompletions() {
+        val schema = """
+            anyOf: [
+              { if: { properties: { values: { items: [{ const: dog }] } } },
+                then: { properties: { mode: { const: bark } } },
+                else: { properties: { mode: { const: meow } } },
+                properties: { result: { const: retained } } },
+              { properties: { result: { const: fallback } } }
+            ]
+        """.trimIndent()
+        assertCompletionLabels(schema, "{ values: [], mode: meow, result: <caret> }", setOf("retained", "fallback"))
+        assertCompletionLabels(schema, "{ values: [dog], mode: meow, result: <caret> }", setOf("fallback"))
+        assertCompletionLabels(schema, "{ values: [cat], mode: meow, result: <caret> }", setOf("retained", "fallback"))
+    }
+
+    @Test
+    fun authoredDuplicateKeepsContainingUnionCompletions() {
+        val schema = """
+            anyOf: [
+              { properties: { values: { uniqueItems: true, items: { enum: [1, 2] } } } },
+              { properties: { values: { items: { enum: [1, 3, 4] } } } }
+            ]
+        """.trimIndent()
+        assertCompletionLabels(schema, "values: [1, 1<caret>]", setOf("1", "2", "3", "4"))
+        assertCompletionLabels(schema, "values: [1, 1, 2<caret>]", setOf("1", "3", "4"))
+    }
+
+    private fun assertTypoedDiscriminatorOffersEveryBranchesKeys(schema: String) {
+        assertCompletionLabels(
+            schema,
+            """
+                shape:
+                  kind: circel
+                  radius: 3
+                  <caret>
+            """.trimIndent(),
+            setOf("side", "base")
+        )
+    }
+
+    @Test
+    fun testNewKeyBesideTypoedDiscriminator() {
+        assertTypoedDiscriminatorOffersEveryBranchesKeys(ShapeSchemas.union)
+    }
+
+    @Test
+    fun testNewKeyBesideTypoedDiscriminator_nestedUnion() {
+        assertTypoedDiscriminatorOffersEveryBranchesKeys(ShapeSchemas.nestedUnion)
+    }
+
+    private fun assertWrongTypedValueLeavesNothingNewToOffer(schema: String) {
+        assertCompletionLabels(
+            schema,
+            """
+                shape:
+                  kind: circle
+                  radius: big
+                  <caret>
+            """.trimIndent(),
+            emptySet()
+        )
+    }
+
+    @Test
+    fun testNewKeyBesideWrongTypedValue() {
+        assertWrongTypedValueLeavesNothingNewToOffer(ShapeSchemas.union)
+    }
+
+    @Test
+    fun testNewKeyBesideWrongTypedValue_nestedUnion() {
+        assertWrongTypedValueLeavesNothingNewToOffer(ShapeSchemas.nestedUnion)
+    }
+
+    @Test
+    fun testNewKeyBesideWrongTypedValueOffersTheSelectedBranchsRemainingKeys() {
+        val schema = """
+            {
+              "oneOf": [
+                { "properties": { "kind": { "const": "circle" }, "radius": { "type": "number" }, "color": {} } },
+                { "properties": { "kind": { "const": "square" }, "side": { "type": "number" } } }
+              ]
+            }
+        """
+
+        assertCompletionLabels(
+            schema,
+            """
+                kind: circle
+                radius: big
+                <caret>
+            """.trimIndent(),
+            setOf("color")
+        )
+    }
+
+    @Test
+    fun testNewKeyBesideWrongTypedValueOffersTheSelectedBranchsRemainingKeys_nestedUnion() {
+        val schema = """
+            {
+              "anyOf": [
+                {
+                  "allOf": [
+                    { "properties": { "kind": { "type": "string" } } },
+                    {
+                      "oneOf": [
+                        { "properties": { "kind": { "const": "circle" }, "radius": { "type": "number" }, "color": {} } },
+                        { "properties": { "kind": { "const": "square" }, "side": { "type": "number" } } }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+        """
+
+        assertCompletionLabels(
+            schema,
+            """
+                kind: circle
+                radius: big
+                <caret>
+            """.trimIndent(),
+            setOf("color")
+        )
+    }
+
+    private fun assertHalfTypedDiscriminatorOffersEveryConst(schema: String) {
+        assertCompletionLabels(
+            schema,
+            """
+                shape:
+                  kind: cir<caret>
+            """.trimIndent(),
+            setOf("circle", "square", "tri")
+        )
+    }
+
+    @Test
+    fun testHalfTypedDiscriminator() {
+        assertHalfTypedDiscriminatorOffersEveryConst(ShapeSchemas.union)
+    }
+
+    @Test
+    fun testHalfTypedDiscriminator_nestedUnion() {
+        assertHalfTypedDiscriminatorOffersEveryConst(ShapeSchemas.nestedUnion)
+    }
+
+    private fun assertHalfTypedDiscriminatorIsNarrowedByItsSibling(schema: String) {
+        assertCompletionLabels(
+            schema,
+            """
+                shape:
+                  radius: 3
+                  kind: cir<caret>
+            """.trimIndent(),
+            setOf("circle")
+        )
+    }
+
+    @Test
+    fun testHalfTypedDiscriminatorBesideASiblingOnlyOneBranchAllows() {
+        assertHalfTypedDiscriminatorIsNarrowedByItsSibling(ShapeSchemas.union)
+    }
+
+    @Test
+    fun testHalfTypedDiscriminatorBesideASiblingOnlyOneBranchAllows_nestedUnion() {
+        assertHalfTypedDiscriminatorIsNarrowedByItsSibling(ShapeSchemas.nestedUnion)
+    }
+
+    private fun assertEmptyDiscriminatorIsNarrowedByItsSibling(schema: String) {
+        assertCompletionLabels(
+            schema,
+            """
+                shape:
+                  radius: 3
+                  kind: <caret>
+            """.trimIndent(),
+            setOf("circle")
+        )
+    }
+
+    @Test
+    fun testEmptyDiscriminatorBesideASiblingOnlyOneBranchAllows() {
+        assertEmptyDiscriminatorIsNarrowedByItsSibling(ShapeSchemas.union)
+    }
+
+    @Test
+    fun testEmptyDiscriminatorBesideASiblingOnlyOneBranchAllows_nestedUnion() {
+        assertEmptyDiscriminatorIsNarrowedByItsSibling(ShapeSchemas.nestedUnion)
+    }
+
+    @Test
+    fun testHalfTypedQuotedDiscriminatorBesideASiblingOnlyOneBranchAllows() {
+        assertCompletionLabels(
+            ShapeSchemas.union,
+            """
+                shape:
+                  radius: 3
+                  kind: "cir<caret>"
+            """.trimIndent(),
+            setOf("circle")
+        )
+    }
+
+    @Test
+    fun testHalfTypedNumberBesideASiblingOnlyOneBranchAllows() {
+        val schema = """
+            {
+              "oneOf": [
+                { "additionalProperties": false, "properties": { "version": { "const": 10 }, "legacy": {} } },
+                { "additionalProperties": false, "properties": { "version": { "const": 20 }, "modern": {} } }
+              ]
+            }
+        """
+
+        assertCompletionLabels(
+            schema,
+            """
+                legacy: true
+                version: 1<caret>
+            """.trimIndent(),
+            setOf("10")
+        )
+    }
+
+    @Test
+    fun testValueBesideTypoedDiscriminatorOffersEveryBranchsValues() {
+        val schema = """
+            {
+              "oneOf": [
+                { "properties": { "kind": { "const": "circle" }, "fill": { "enum": ["solid", "hollow"] } } },
+                { "properties": { "kind": { "const": "square" }, "fill": { "enum": ["striped"] } } }
+              ]
+            }
+        """
+
+        assertCompletionLabels(
+            schema,
+            """
+                kind: circel
+                fill: <caret>
+            """.trimIndent(),
+            setOf("solid", "hollow", "striped")
+        )
+    }
+
+    @Test
+    fun testNewKeyBesideTypoAndABranchThatRejectsTheDocument() {
+        for ((sibling, schema) in ShapeSchemas.rejectingBesidePinnedBranches) {
+            assertEquals(
+                setOf("side"),
+                getCompletionsAtCaret(
+                    schema,
+                    """
+                        kind: circel
+                        radius: 3
+                        <caret>
+                    """.trimIndent()
+                ).map { it.label }.toSet(),
+                "beside $sibling"
+            )
+        }
+    }
+
+    @Test
+    fun testNewKeyBesideTypoAndACatchAllThatAcceptsTheDocument() {
+        assertCompletionLabels(
+            """{ "anyOf": [${ShapeSchemas.openCircle}, ${ShapeSchemas.openSquare}, ${ShapeSchemas.catchAll}] }""",
+            """
+                kind: circel
+                radius: 3
+                <caret>
+            """.trimIndent(),
+            setOf("note")
+        )
+    }
+
+    @Test
+    fun testNewKeyBesideASelectedBranchThatAnotherFitsBetter() {
+        val schema = """
+            {
+              "oneOf": [
+                { "properties": { "enabled": { "const": true }, "size": { "type": "number" }, "rate": {} } },
+                { "properties": { "enabled": { "type": "boolean" }, "size": { "type": "string" }, "name": {} } }
+              ]
+            }
+        """
+
+        assertCompletionLabels(
+            schema,
+            """
+                enabled: true
+                size: big
+                <caret>
+            """.trimIndent(),
+            setOf("rate", "name")
+        )
+    }
+
+    @Test
+    fun testNewKeyWhereANestedUnionOfTypesRejectsTheValue() {
+        val schema = """
+            {
+              "oneOf": [
+                { "properties": { "count": { "anyOf": [{ "type": "integer" }, { "type": "null" }] }, "perPage": {} } },
+                { "properties": { "count": { "type": "string" }, "prefix": {} } }
+              ]
+            }
+        """
+
+        assertCompletionLabels(
+            schema,
+            """
+                count: abc
+                <caret>
+            """.trimIndent(),
+            setOf("prefix")
+        )
+    }
+
+    @Test
+    fun testNewKeyWhereBothBranchesHoldAUnionOfConsts() {
+        val schema = """
+            {
+              "oneOf": [
+                { "properties": { "mode": { "oneOf": [{ "const": "fast" }, { "const": "turbo" }] }, "fastOpt": {} } },
+                { "properties": { "mode": { "oneOf": [{ "const": "slow" }, { "const": "idle" }] }, "slowOpt": {} } }
+              ]
+            }
+        """
+
+        assertCompletionLabels(
+            schema,
+            """
+                mode: fast
+                <caret>
+            """.trimIndent(),
+            setOf("fastOpt")
+        )
+    }
+
+    @Test
+    fun testNewKeyWhereABranchHoldingAUnionOfConstsMeetsAPin() {
+        val schema = """
+            {
+              "oneOf": [
+                { "properties": { "mode": { "oneOf": [{ "const": "fast" }, { "const": "turbo" }] }, "fastOpt": {} } },
+                { "properties": { "mode": { "const": "slow" }, "slowOpt": {} } }
+              ]
+            }
+        """
+
+        assertCompletionLabels(
+            schema,
+            """
+                mode: slow
+                <caret>
+            """.trimIndent(),
+            setOf("slowOpt")
+        )
+    }
+
+    @Test
+    fun testNewKeyWhereANestedUnionWithoutPinsRejectsAnObject() {
+        val schema = """
+            {
+              "anyOf": [
+                {
+                  "properties": {
+                    "spec": {
+                      "oneOf": [
+                        { "additionalProperties": false, "properties": { "a": { "type": "string" } } },
+                        { "additionalProperties": false, "properties": { "b": { "type": "string" } } }
+                      ]
+                    },
+                    "forAOrB": {}
+                  }
+                },
+                {
+                  "properties": {
+                    "spec": { "additionalProperties": false, "properties": { "c": { "type": "string" } } },
+                    "forC": {}
+                  }
+                }
+              ]
+            }
+        """
+
+        assertCompletionLabels(
+            schema,
+            """
+                spec: { c: x }
+                <caret>
+            """.trimIndent(),
+            setOf("forC")
+        )
+    }
+
+    @Test
+    fun testHalfTypedValueInABranchHoldingAUnionWithoutPins() {
+        val schema = """
+            {
+              "anyOf": [
+                {
+                  "oneOf": [
+                    { "properties": { "a": { "type": "number" }, "size": { "type": "boolean" } } },
+                    { "properties": { "b": { "type": "number" }, "size": { "type": "boolean" } } }
+                  ]
+                },
+                { "properties": { "size": { "type": "string" } } }
+              ]
+            }
+        """
+
+        assertCompletionLabels(
+            schema,
+            """
+                a: 1
+                size: bi<caret>
+            """.trimIndent(),
+            setOf("true", "false")
+        )
+    }
+
+    @Test
+    fun testHalfTypedValueKeepsOuterBranchDespiteDifferentNestedUnionErrors() {
+        assertCompletionLabels(
+            """
+                anyOf:
+                  - type: string
+                  - oneOf:
+                      - properties: { size: { type: number } }
+                      - properties: { size: { type: boolean } }
+            """.trimIndent(),
+            "size: bi<caret>",
+            setOf("true", "false")
+        )
+    }
+
+    @Test
+    fun testMissingOptionalOrRequiredConditionOffersBothBranches() {
+        for (condition in listOf("properties: { kind: { const: dog } }", "required: [kind]")) {
+            assertCompletionLabels(
+                "{ if: { $condition }, then: { properties: { dogOnly: true } }, else: { properties: { catOnly: true } } }",
+                "note: hi\n<caret>",
+                setOf("dogOnly", "catOnly")
+            )
+        }
+    }
+
+    @Test
+    fun testCommittedConditionSelectsThenOrElse() {
+        val schema = """
+            {
+                if: { properties: { kind: { const: dog } } },
+                then: { properties: { dogOnly: true } },
+                else: { properties: { catOnly: true } }
+            }
+        """.trimIndent()
+        assertCompletionLabels(schema, "kind: dog\n<caret>", setOf("dogOnly"))
+        assertCompletionLabels(schema, "kind: cat\n<caret>", setOf("catOnly"))
+    }
+
+    @Test
+    fun testMatchingAuthoredConditionThroughARefKeepsItsOuterUnionBranch() {
+        assertCompletionLabels(
+            $$"""
+                {
+                    anyOf: [{ type: string }, { '$ref': '#/$defs/Conditional' }],
+                    '$defs': {
+                        Conditional: {
+                            if: { properties: { kind: { const: dog } } },
+                            then: { properties: { kind: { const: dog }, size: { type: boolean } } },
+                            else: { properties: { kind: { const: cat }, size: { type: number } } }
+                        }
+                    }
+                }
+            """.trimIndent(),
+            "kind: 'dog<caret>'\nsize: 1",
+            setOf("dog", "cat")
+        )
+    }
 }

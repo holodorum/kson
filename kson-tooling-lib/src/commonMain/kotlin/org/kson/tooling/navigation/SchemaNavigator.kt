@@ -4,11 +4,13 @@ import org.kson.ast.AstNode
 import org.kson.ast.ObjectNode
 import org.kson.parser.Location
 import org.kson.schema.Applies
+import org.kson.schema.Decision
+import org.kson.schema.Evaluation
 import org.kson.schema.IndexedSchemaDocuments
 import org.kson.schema.SchemaChoice
 import org.kson.schema.Subschema
 import org.kson.schema.SchemaNode
-import org.kson.schema.SchemaProgress
+import org.kson.schema.Union
 import org.kson.value.KsonBoolean
 import org.kson.value.KsonObject
 import org.kson.value.KsonValue
@@ -61,8 +63,8 @@ internal val KsonValue.isFalseSchema: Boolean
 
 /**
  * Navigates a document's [TreePointer] through a schema, returning all sub-schemas at the
- * target location fully flattened (combinators exploded, conditionals narrowed by
- * [evaluateIf] against the document).
+ * target location fully flattened (combinators exploded, unions and conditionals narrowed by
+ * the record of the schema holding them against the document).
  *
  * The navigator is built on two primitives:
  * - [stepInto]: structural per-token descent through a single schema, no combinator
@@ -83,7 +85,7 @@ internal val KsonValue.isFalseSchema: Boolean
  * leaves unread.  Without it, nothing is found below a `false` schema, and the keywords beside an unresolved `$ref`
  * are read, as hover and completions expect.
  *
- * With [narrow], branches the document contradicts are dropped: a `oneOf` or `anyOf` branch it doesn't fit, and
+ * With [narrow], branches the document rules out are dropped: a `oneOf` or `anyOf` branch it can no longer mean, and
  * the `then` or `else` its `if` rules out.  Without it, every branch is kept, as for an empty document.
  */
 internal class SchemaNavigator(
@@ -118,9 +120,9 @@ internal class SchemaNavigator(
      * ```
      *
      * Narrowing treats the document as authoritative: a branch is dropped where the document
-     * contradicts it at that level.  A caller editing a value in place (e.g. completion) passes the
-     * span of that half-authored value as [incompleteRegion]; validation errors located inside it are
-     * forgiven, so an incomplete value never disqualifies a branch.
+     * rules it out at that level.  A caller editing a value in place (e.g. completion) passes the
+     * span of that half-authored value as [incompleteRegion]; what it holds so far is read as still
+     * being typed, so an incomplete value never disqualifies a branch.
      *
      * The document is walked on its AST, the tree [documentPointer] was built on (see [TreePointer]).
      * A token reads the same for a list index and a property named by a number, so the node it is
@@ -142,7 +144,7 @@ internal class SchemaNavigator(
         val docNodes = documentAst?.let { AstNodeWalker.nodesAlong(it, documentPointer) }.orEmpty()
         // the node each token is read in: the root, then the node the token before it stepped to
         val containers = listOfNotNull(documentAst) + docNodes
-        var current = flatten(root, documentAst?.takeIf { narrow }?.toKsonValueOrNull(), depth = 0)
+        var current = flatten(root, evaluationOf(root.schema, documentValueOf(documentAst)), depth = 0)
 
         for ((index, token) in tokens.withIndex()) {
             current = step(current, token, containers.getOrNull(index), docNodes.getOrNull(index), depth = index + 1)
@@ -182,9 +184,24 @@ internal class SchemaNavigator(
         depth: Int
     ): List<NavigatedSchema> {
         val arrayIndex = arrayIndex(token, container)
-        val docValue = node?.takeIf { narrow }?.toKsonValueOrNull()
-        return schemas.flatMap { stepInto(it, token, arrayIndex) }.flatMap { flatten(it, docValue, depth) }
+        val docValue = documentValueOf(node)
+        return schemas.flatMap { stepInto(it, token, arrayIndex) }
+            .flatMap { flatten(it, evaluationOf(it.schema, docValue), depth) }
     }
+
+    /**
+     * The value of [node] to narrow by, converted when first read: null when not narrowing, and without a node or for
+     * one that doesn't convert
+     */
+    private fun documentValueOf(node: AstNode?): Lazy<KsonValue?> =
+        lazy { node?.takeIf { narrow }?.toKsonValueOrNull() }
+
+    /**
+     * The record of [schema] against [docValue], the document value at its level, made when first read: only where
+     * flattening has a choice to read it for.  Null without a document value, or where [schema] doesn't compile.
+     */
+    private fun evaluationOf(schema: SchemaNode, docValue: Lazy<KsonValue?>): Lazy<Evaluation?> =
+        lazy { docValue.value?.let { schema.evaluate(it, incompleteRegion) } }
 
     /**
      * Returns the list index [token] names, or null when [token] is a property name.  In an object [container] every
@@ -234,31 +251,28 @@ internal class SchemaNavigator(
         }
 
     /**
-     * Flatten a schema's top-level branches, narrowing each against [docVal] — the
-     * document value at this level (the object/array/scalar that contains these
-     * combinators).  Handles:
-     *   - oneOf / anyOf: a branch is emitted only when it is compatible with [docVal]
-     *     (soft validation — see [isCompatibleWithDocument]).  Because narrowing happens
-     *     where the combinator lives, sibling discriminators (e.g. a `const` on a property
-     *     other than the one being navigated to) are visible and contradicted branches are
-     *     dropped right here, with full ancestor context.  When [docVal] is null, all
-     *     branches are emitted (nothing to narrow against).
+     * Flatten a schema's top-level branches, narrowing each by [evaluation], the record of
+     * [navigated] against the document value at this level (the object/array/scalar that
+     * contains these combinators).  Handles:
+     *   - oneOf / anyOf: a branch is emitted only when the record leaves it open (see
+     *     [Union.open]).  Because narrowing happens where the combinator lives, sibling
+     *     discriminators (e.g. a `const` on a property other than the one being navigated to)
+     *     are visible and the branches the record rules out are dropped right here, with full
+     *     ancestor context.  Without a record, all branches are emitted (nothing to narrow against).
      *   - allOf, and a `$ref` that keeps the keywords beside it: unconditional expansion,
      *     every branch emitted (all must hold).
-     *   - if / then / else: see [evaluateIf].  A matching `if` emits `then`; a
-     *     failed `if` emits `else`; an undecidable `if` (no document, unparseable
-     *     condition, or failing only because a required discriminator isn't present yet)
-     *     emits both branches.
+     *   - if / then / else: see [conditionalBranches].  A condition that holds emits `then`,
+     *     one that fails emits `else`, and one the document doesn't decide yet emits both.
      *
      * Recurses into each branch so nested combinators/conditionals are fully flattened,
-     * each narrowed against the same [docVal].
+     * each narrowed by the branch's own evaluation, which the record of [navigated] holds.
      *
      * The parent [navigated] is preserved at the head of the result so its title, description,
      * and constraints remain available.
      */
     private fun flatten(
         navigated: NavigatedSchema,
-        docVal: KsonValue?,
+        evaluation: Lazy<Evaluation?>,
         depth: Int,
         inProgress: MutableList<KsonValue> = mutableListOf()
     ): List<NavigatedSchema> {
@@ -274,113 +288,99 @@ internal class SchemaNavigator(
         inProgress.add(schemaObj)
 
         val subschemas = navigated.schema.subschemas
-        val results = mutableListOf<NavigatedSchema>()
-        var addedBranches = false
+        val results = mutableListOf(navigated)
 
-        fun addBranch(branch: SchemaNode, step: BranchStep?) {
-            val navigatedBranch = NavigatedSchema(branch, navigated.branchTrail + listOfNotNull(step))
-            results.addAll(flatten(navigatedBranch, docVal, depth, inProgress))
-            addedBranches = true
+        fun addBranch(branch: KeptBranch) {
+            val navigatedBranch = NavigatedSchema(branch.schema, navigated.branchTrail + listOfNotNull(branch.step))
+            results.addAll(flatten(navigatedBranch, branch.evaluation, depth, inProgress))
         }
 
         for (alternatives in subschemas.filter { it.applies is Applies.Alternative }.groupBy { it.keyword }.values) {
-            narrowedBranches(alternatives, docVal, depth).forEach { (branch, step) -> addBranch(branch, step) }
-            // narrowing still happened even if every branch was dropped
-            addedBranches = true
+            openBranches(alternatives, evaluation, depth).forEach(::addBranch)
         }
 
-        subschemas.filter { it.applies == Applies.InPlace }.forEach { addBranch(it.resolved, step = null) }
+        inPlaceSchemas(subschemas, evaluation).forEach(::addBranch)
 
-        conditionalBranches(subschemas, docVal, depth).forEach { (branch, step) -> addBranch(branch, step) }
-
-        if (addedBranches) {
-            results.add(0, navigated)
-        } else {
-            results.add(navigated)
-        }
+        conditionalBranches(subschemas, evaluation, depth).forEach(::addBranch)
 
         inProgress.removeAt(inProgress.size - 1)
         return results
     }
 
     /**
-     * Returns the branches in [alternatives], the subschemas of one `oneOf` or `anyOf`, each with the step that takes
-     * it.  A branch is dropped when it contradicts [docVal], the document at this level (e.g. a discriminating
-     * sibling property).
+     * A schema that [flatten] keeps and flattens in turn: the [schema], the [step] taking it if it is a branch of a
+     * choice, and its [evaluation] against the same document value
      */
-    private fun narrowedBranches(
+    private class KeptBranch(val schema: SchemaNode, val step: BranchStep?, val evaluation: Lazy<Evaluation?>)
+
+    /**
+     * Returns the branches in [alternatives], the subschemas of one `oneOf` or `anyOf`, that the document leaves open,
+     * each with the step that takes it.  [evaluation], the record of the schema holding them, says which are open (see
+     * [Union.open]) and holds the evaluation of each.  Without a record every branch is open.
+     */
+    private fun openBranches(
         alternatives: List<Subschema>,
-        docVal: KsonValue?,
+        evaluation: Lazy<Evaluation?>,
         depth: Int
-    ): List<Pair<SchemaNode, BranchStep>> {
+    ): List<KeptBranch> {
+        val union = evaluation.value?.union(alternatives.first().keyword)
         val openBranches = alternatives
-            .filter { docVal == null || isCompatibleWithDocument(it.resolved, docVal) }
             .associateWith { Branch.Index((it.applies as Applies.Alternative).index) }
+            .filterValues { union == null || it.index in union.open }
         val choice = Choice(checkNotNull(alternatives.first().choice), depth, openBranches.values.toList())
-        return openBranches.map { (subschema, branch) -> subschema.resolved to BranchStep(choice, branch) }
+        return openBranches.map { (subschema, branch) ->
+            val branchEvaluation = lazy { union?.branchAt(branch.index)?.resolved }
+            KeptBranch(subschema.resolved, BranchStep(choice, branch), branchEvaluation)
+        }
     }
 
     /**
-     * The `then`/`else` branches an `if` conditional contributes, per [evaluateIf] against [docVal]:
-     * a matching `if` yields `then`; a failed `if` yields `else`; an undecidable `if` yields both.
-     * Empty when there is no `if`.  Ordering (`then` before `else`) matches the flattened result order.
+     * The schemas that apply in place, each with its evaluation from [evaluation], the record of the schema holding
+     * them: the target of a `$ref` that keeps the keywords beside it, from the record's `$ref`, then each `allOf`
+     * member, from the record's `allOf` at the member's position
+     */
+    private fun inPlaceSchemas(subschemas: List<Subschema>, evaluation: Lazy<Evaluation?>): List<KeptBranch> {
+        var allOfPosition = 0
+        return subschemas.filter { it.applies == Applies.InPlace }.map { subschema ->
+            val inPlaceEvaluation = if (subschema.keyword == "allOf") {
+                val position = allOfPosition++
+                lazy { evaluation.value?.allOf?.memberAt(position)?.resolved }
+            } else {
+                lazy { evaluation.value?.ref?.target?.resolved }
+            }
+            KeptBranch(subschema.resolved, step = null, inPlaceEvaluation)
+        }
+    }
+
+    /**
+     * The `then`/`else` branches an `if` conditional contributes, as [evaluation], the record of the schema holding
+     * the `if`, decides its condition (see [Evaluation.condition]): a condition that holds yields `then`, one that
+     * fails yields `else`, and one the document doesn't decide yet yields both, as do an `if` without a record and one
+     * that doesn't compile.  Empty when there is no `if`.  Ordering (`then` before `else`) matches the flattened result
+     * order.  Each takes its evaluation from the same record.
      *
      * Each step lists the outcomes left open, even one whose keyword the schema leaves out: the document
      * may still take it, and it constrains nothing.
      */
     private fun conditionalBranches(
         subschemas: List<Subschema>,
-        docVal: KsonValue?,
+        evaluation: Lazy<Evaluation?>,
         depth: Int
-    ): List<Pair<SchemaNode, BranchStep>> {
+    ): List<KeptBranch> {
         val condition = subschemas.firstOrNull { it.applies == Applies.Condition } ?: return emptyList()
-        val openBranches = when (evaluateIf(condition.resolved, docVal)) {
-            IfState.MATCH -> listOf(Branch.Then)
-            IfState.NO_MATCH -> listOf(Branch.Else)
-            IfState.UNDETERMINED -> listOf(Branch.Then, Branch.Else)
+        val conditional = evaluation.value?.conditional
+        val openBranches = when (conditional?.condition?.condition ?: Decision.UNDECIDED) {
+            Decision.MATCH -> listOf(Branch.Then)
+            Decision.NO_MATCH -> listOf(Branch.Else)
+            Decision.UNDECIDED -> listOf(Branch.Then, Branch.Else)
         }
         val choice = Choice(checkNotNull(condition.choice), depth, openBranches)
-        val thenBranch = subschemas.firstOrNull { it.applies == Applies.Then }?.takeIf { Branch.Then in openBranches }
-            ?.let { it.resolved to BranchStep(choice, Branch.Then) }
-        val elseBranch = subschemas.firstOrNull { it.applies == Applies.Else }?.takeIf { Branch.Else in openBranches }
-            ?.let { it.resolved to BranchStep(choice, Branch.Else) }
-        return listOfNotNull(thenBranch, elseBranch)
-    }
-
-    /**
-     * Whether [docVal] does not contradict [schema]: it either satisfies the schema already or
-     * could be made to satisfy it through additive edits, such as adding a missing required property
-     * or finishing the value still being typed.
-     */
-    private fun isCompatibleWithDocument(
-        schema: SchemaNode,
-        docVal: KsonValue
-    ): Boolean {
-        val progress = SchemaProgress(schema)
-        return !progress.rejects(docVal, forgiving = incompleteRegion)
-    }
-
-    /** Classify [ifCondition] against [docVal] into an [IfState]. */
-    private fun evaluateIf(ifCondition: SchemaNode, docVal: KsonValue?): IfState {
-        if (docVal == null) return IfState.UNDETERMINED
-        val progress = SchemaProgress(ifCondition)
-        if (progress.accepts(docVal)) return IfState.MATCH
-        return if (progress.rejects(docVal, forgiving = incompleteRegion)) {
-            IfState.NO_MATCH
-        } else {
-            IfState.UNDETERMINED
-        }
-    }
-
-    /** Outcome of evaluating an `if` condition during [SchemaNavigator] flattening. */
-    private enum class IfState {
-        /** The document satisfies the condition, so `then` applies. */
-        MATCH,
-
-        /** The document contradicts the condition, so `else` applies. */
-        NO_MATCH,
-
-        /** The condition can't be decided yet, e.g. a discriminator isn't typed, so `then` and `else` both apply. */
-        UNDETERMINED
+        fun outcome(applies: Applies, branch: Branch, outcomeEvaluation: () -> Evaluation?) =
+            subschemas.firstOrNull { it.applies == applies }?.takeIf { branch in openBranches }
+                ?.let { KeptBranch(it.resolved, BranchStep(choice, branch), lazy(outcomeEvaluation)) }
+        return listOfNotNull(
+            outcome(Applies.Then, Branch.Then) { conditional?.then?.resolved },
+            outcome(Applies.Else, Branch.Else) { conditional?.otherwise?.resolved }
+        )
     }
 }

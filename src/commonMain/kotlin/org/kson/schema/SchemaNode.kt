@@ -1,5 +1,7 @@
 package org.kson.schema
 
+import org.kson.parser.Location
+import org.kson.parser.MessageSink
 import org.kson.schema.draft.SchemaDraft
 import org.kson.uri.UriReference
 import org.kson.value.KsonObject
@@ -90,6 +92,16 @@ data class SchemaNode internal constructor(
                 Subschema(declared.keyword, subschema, declared.applies, choice)
             }
         }
+    }
+
+    /**
+     * The record of this schema evaluated against [instance].  [authoring] is the region of the document where a scalar
+     * is still being typed, if any.  Null if this schema doesn't compile: it is neither an object nor a boolean, or its
+     * `$ref` names no schema.  A keyword that doesn't compile adds nothing to the record.
+     */
+    fun evaluate(instance: KsonValue, authoring: Location? = null): Evaluation? {
+        val evaluator = SchemaEvaluator(listOfNotNull(authoring).map { AuthoringRegion(it) })
+        return SchemaParser.parseSchemaElement(this, MessageSink())?.let { evaluator.evaluate(it, instance) }
     }
 
     /** The schema this schema's `$ref` names, if the `$ref` keeps the keywords beside it and resolves */
