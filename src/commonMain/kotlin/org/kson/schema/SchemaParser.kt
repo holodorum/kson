@@ -521,8 +521,9 @@ internal object SchemaParser {
     }
 
     /**
-     * Parses the coordinated `if` / `then` / `else` trio. A missing or unparseable `if` schema
-     * short-circuits (no validator is added); `then` and `else` are optional and may be absent.
+     * Parses the coordinated `if` / `then` / `else` trio. No validator is added without an `if` schema that
+     * parses. Where the `if` is missing, `then` and `else` are not read; where it doesn't parse, they are still
+     * parsed to report their errors. `then` and `else` are optional and may be absent.
      */
     private fun parseIfThenElseValidator(
         schemaProperties: Map<String, KsonValue>,
@@ -531,14 +532,14 @@ internal object SchemaParser {
         messageSink: MessageSink,
     ): JsonSchemaValidator? {
         val ifElement = schemaProperties["if"] ?: return null
-        val ifSchema = parseSchemaElement(ifElement, messageSink, updatedBaseUri, indexedDocuments) ?: return null
+        val ifSchema = parseSchemaElement(ifElement, messageSink, updatedBaseUri, indexedDocuments)
         val thenSchema = schemaProperties["then"]?.let {
             parseSchemaElement(it, messageSink, updatedBaseUri, indexedDocuments)
         }
         val elseSchema = schemaProperties["else"]?.let {
             parseSchemaElement(it, messageSink, updatedBaseUri, indexedDocuments)
         }
-        return IfValidator(ifSchema, thenSchema, elseSchema)
+        return ifSchema?.let { IfValidator(it, thenSchema, elseSchema) }
     }
 
     /**
