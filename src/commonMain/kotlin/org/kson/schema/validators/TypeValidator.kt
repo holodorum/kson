@@ -8,16 +8,18 @@ import org.kson.value.*
 /**
  * Json Schema `type:` validator
  */
-internal class TypeValidator(private val allowedTypes: List<String>, private val propertyName: String? = null) {
-  constructor(type: String, propertyName: String? = null) : this(listOf(type), propertyName)
+internal class TypeValidator(private val allowedTypes: List<String>) {
+  constructor(type: String) : this(listOf(type))
 
   /**
    * Validates whether the given [ksonValue] is valid according to this [TypeValidator].
-   * If [ksonValue] is invalid, validation errors are written to [messageSink] and this method returns false
+   * If [ksonValue] is invalid, validation errors are written to [messageSink] and this method returns false.
+   * [propertyName] is the name of the property that [ksonValue] is the value of, if any, and the error message
+   * includes it.
    *
    * @return true if [ksonValue] is valid, [false otherwise]
    */
-  fun validate(ksonValue: KsonValue, messageSink: MessageSink): Boolean {
+  fun validate(ksonValue: KsonValue, messageSink: MessageSink, propertyName: String?): Boolean {
     val nodeType = when (ksonValue) {
       is KsonBoolean -> "boolean"
       is KsonNull -> "null"

@@ -30,6 +30,20 @@ sealed interface JsonSchema: Validator {
   override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext)
 }
 
+/**
+ * Validates [ksonValue], the value of the property [propertyName], by this schema.  A `type` error of this schema
+ * names the property; its subschemas are validated without a property name.
+ */
+internal fun JsonSchema.validateProperty(
+  ksonValue: KsonValue,
+  messageSink: MessageSink,
+  sourceContext: SourceContext,
+  propertyName: String
+) = when (this) {
+  is JsonObjectSchema -> validate(ksonValue, messageSink, sourceContext, propertyName)
+  else -> validate(ksonValue, messageSink, sourceContext)
+}
+
 internal fun JsonSchema.isValid(
   ksonValue: KsonValue,
   messageSink: MessageSink,
@@ -153,9 +167,17 @@ internal class JsonObjectSchema(
       .firstOrNull()
       ?.propertySchemas ?: emptyMap()
 
-  override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
+  override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) =
+    validate(ksonValue, messageSink, sourceContext, propertyName = null)
+
+  internal fun validate(
+    ksonValue: KsonValue,
+    messageSink: MessageSink,
+    sourceContext: SourceContext,
+    propertyName: String?
+  ) {
     if (typeValidator != null) {
-      if (!typeValidator.validate(ksonValue, messageSink)) {
+      if (!typeValidator.validate(ksonValue, messageSink, propertyName)) {
         // the wrong type: nothing else can meaningfully be checked
         return
       }

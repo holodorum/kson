@@ -29,12 +29,11 @@ internal object SchemaParser {
         schemaValue: KsonValue,
         messageSink: MessageSink,
         currentBaseUri: UriReference,
-        indexedDocuments: IndexedSchemaDocuments,
-        propertyName: String? = null
+        indexedDocuments: IndexedSchemaDocuments
     ): JsonSchema? {
         return when (schemaValue) {
             is KsonBoolean -> JsonBooleanSchema(schemaValue.value)
-            is KsonObject -> parseObjectSchema(schemaValue, messageSink, currentBaseUri, indexedDocuments, propertyName = propertyName)
+            is KsonObject -> parseObjectSchema(schemaValue, messageSink, currentBaseUri, indexedDocuments)
             else -> {
                 messageSink.error(schemaValue.location, SCHEMA_OBJECT_OR_BOOLEAN.create())
                 null
@@ -46,8 +45,7 @@ internal object SchemaParser {
         schemaObject: KsonObject,
         messageSink: MessageSink,
         currentBaseUri: UriReference,
-        indexedDocuments: IndexedSchemaDocuments,
-        propertyName: String? = null
+        indexedDocuments: IndexedSchemaDocuments
     ): JsonSchema? {
         val schemaProperties = schemaObject.propertyLookup
 
@@ -61,7 +59,7 @@ internal object SchemaParser {
         val updatedBaseUri = currentBaseUri.withIdOf(schemaObject)
 
         val metadata = parseMetadata(schemaProperties, updatedBaseUri, indexedDocuments, messageSink)
-        val typeValidator = parseTypeValidator(schemaProperties, propertyName, messageSink)
+        val typeValidator = parseTypeValidator(schemaProperties, messageSink)
 
         // Order here drives the order errors land in messageSink; preserve it.
         val validators = buildList {
@@ -329,12 +327,11 @@ internal object SchemaParser {
      */
     private fun parseTypeValidator(
         schemaProperties: Map<String, KsonValue>,
-        propertyName: String?,
         messageSink: MessageSink,
     ): TypeValidator? {
         val typeValue = schemaProperties["type"] ?: return null
         return when (typeValue) {
-            is KsonString -> TypeValidator(typeValue.value, propertyName)
+            is KsonString -> TypeValidator(typeValue.value)
             is KsonList -> {
                 val typeArrayEntries = ArrayList<String>()
                 for (element in typeValue.elements) {
@@ -344,7 +341,7 @@ internal object SchemaParser {
                         messageSink.error(element.location, SCHEMA_TYPE_ARRAY_ENTRY_ERROR.create())
                     }
                 }
-                TypeValidator(typeArrayEntries, propertyName)
+                TypeValidator(typeArrayEntries)
             }
             else -> {
                 messageSink.error(typeValue.location, SCHEMA_TYPE_TYPE_ERROR.create())
@@ -370,7 +367,7 @@ internal object SchemaParser {
         val propertySchemas = schemaProperties["properties"]?.let { properties ->
             if (properties is KsonObject) {
                 properties.propertyMap.entries.associate { (_, value) ->
-                    value.propName to parseSchemaElement(value.propValue, messageSink, updatedBaseUri, indexedDocuments, value.propName.value)
+                    value.propName to parseSchemaElement(value.propValue, messageSink, updatedBaseUri, indexedDocuments)
                 }
             } else {
                 messageSink.error(properties.location, SCHEMA_OBJECT_REQUIRED.create("properties"))

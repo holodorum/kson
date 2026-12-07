@@ -8,6 +8,7 @@ import org.kson.parser.MessageSink
 import org.kson.parser.messages.MessageType
 import org.kson.schema.JsonObjectValidator
 import org.kson.schema.JsonSchema
+import org.kson.schema.validateProperty
 import org.kson.validation.SourceContext
 
 /** A pre-compiled regex from a JSON Schema `patternProperties` key, paired with its sub-schema. */
@@ -25,7 +26,7 @@ internal class PropertiesValidator(internal val propertySchemas: Map<KsonString,
         // First, validate regular properties
         propertySchemas?.forEach { (key, schema) ->
             objectProperties[key.value]?.let { objectProperty ->
-                schema?.validate(objectProperty, messageSink, sourceContext)
+                schema?.validateProperty(objectProperty, messageSink, sourceContext, key.value)
             }
             seenKeys.add(key.value)
         }
