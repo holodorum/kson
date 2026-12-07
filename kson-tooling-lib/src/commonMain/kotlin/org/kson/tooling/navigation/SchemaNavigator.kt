@@ -12,6 +12,7 @@ import org.kson.value.KsonBoolean
 import org.kson.value.KsonList
 import org.kson.value.KsonObject
 import org.kson.value.KsonValue
+import org.kson.value.navigation.json_pointer.JsonPointer
 import org.kson.value.toKsonValueOrNull
 import org.kson.walker.AstNodeWalker
 import org.kson.walker.TreePointer
@@ -158,11 +159,11 @@ internal class SchemaNavigator(
 
     /**
      * The list index [token] stands for, or null where it names a property.  In an object [container], a token names
-     * a property even when it is a number.  Anywhere else a number is an index, including where the document has no
-     * node to read the token in, as past what it holds.
+     * a property even when it is a number.  Anywhere else, including where the document has no node to read the
+     * token in, as past what it holds, the token is an index if [JsonPointer.arrayIndex] reads one from it.
      */
     private fun arrayIndex(token: String, container: AstNode?): Int? =
-        if (container is ObjectNode) null else token.toIntOrNull()
+        if (container is ObjectNode) null else JsonPointer.arrayIndex(token)
 
     /**
      * Structural step by one pointer token.  Looks at properties / patternProperties /

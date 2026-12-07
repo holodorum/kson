@@ -66,5 +66,16 @@ class JsonPointer(pointerString: String) : BaseJsonPointer(JsonPointerParser(poi
             }
             return JsonPointer(pointerString)
         }
+
+        /**
+         * Returns the array index that [token] names, or null if it names none.  RFC 6901 section 4 writes an array
+         * index as `0` or as ASCII digits without a leading zero, so `01`, `+1` and `-` name no index.  An index too
+         * large for an [Int] is null too.
+         */
+        fun arrayIndex(token: String): Int? {
+            val isDigits = token.isNotEmpty() && token.all { it in '0'..'9' }
+            val hasLeadingZero = token.length > 1 && token.startsWith('0')
+            return if (isDigits && !hasLeadingZero) token.toIntOrNull() else null
+        }
     }
 }

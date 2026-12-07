@@ -3,6 +3,7 @@ package org.kson.schema
 import org.kson.parser.messages.Message
 import org.kson.uri.UriReference
 import org.kson.value.navigation.json_pointer.FragmentPointer
+import org.kson.value.navigation.json_pointer.JsonPointer
 import org.kson.value.navigation.json_pointer.fragmentPointer
 import org.kson.value.KsonList
 import org.kson.value.KsonObject
@@ -161,7 +162,7 @@ class IndexedSchemaDocuments(
         place.path.fold<String, KsonValue?>(documents[place.document].value) { value, token ->
             when (value) {
                 is KsonObject -> value.propertyLookup[token]
-                is KsonList -> token.toIntOrNull()?.let { value.elements.getOrNull(it) }
+                is KsonList -> JsonPointer.arrayIndex(token)?.let { value.elements.getOrNull(it) }
                 else -> null
             }
         }
