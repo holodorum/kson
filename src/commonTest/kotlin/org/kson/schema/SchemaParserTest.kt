@@ -772,6 +772,50 @@ class SchemaParserTest : JsonSchemaTest {
     }
 
     @Test
+    fun testAnObjectOfSchemasThatIsNoObjectIsReported() {
+        val parsed = KsonCore.parseSchema("""
+            definitions: 1
+            properties: [2]
+        """.trimIndent())
+
+        assertEquals(
+            listOf(
+                "Schema property \"definitions\" must be an object" to 0,
+                "Schema property \"properties\" must be an object" to 1
+            ),
+            parsed.messages.map { it.message.toString() to it.location.start.line }
+        )
+    }
+
+    @Test
+    fun testAnEntryThatIsNoSchemaIsReportedInItsPlaceAmongTheSchemas() {
+        val parsed = KsonCore.parseSchema("""
+            patternProperties: {
+              a: { type: 1 }
+              '[': {}
+              b: { type: 2 }
+            }
+            dependencies: {
+              c: { type: 3 }
+              d: [4]
+              e: { type: 5 }
+            }
+        """.trimIndent())
+
+        assertEquals(
+            listOf(
+                MessageType.SCHEMA_TYPE_TYPE_ERROR to 1,
+                MessageType.SCHEMA_INVALID_REGEX to 2,
+                MessageType.SCHEMA_TYPE_TYPE_ERROR to 3,
+                MessageType.SCHEMA_TYPE_TYPE_ERROR to 6,
+                MessageType.SCHEMA_DEPENDENCIES_ARRAY_STRING_REQUIRED to 7,
+                MessageType.SCHEMA_TYPE_TYPE_ERROR to 8
+            ),
+            parsed.messages.map { it.message.type to it.location.start.line }
+        )
+    }
+
+    @Test
     fun testASubschemaThatIsNoSchemaConstrainsNothing() {
         val unresolved = $$"{ '$ref': '#/nope' }"
         val keywords = listOf(
@@ -848,6 +892,27 @@ class SchemaParserTest : JsonSchemaTest {
         assertEquals(
             listOf(MessageType.SCHEMA_VALUE_TYPE_MISMATCH),
             validationMessages(schema, "1").map { it.message.type }
+        )
+    }
+
+    @Test
+    fun testKeywordsComeInTheOrderOfTheDraftsReadersWhateverTheSchemasOrder() {
+        val root = IndexedSchemaDocuments(SchemaDocument(assertNotNull(KsonCore.parseToAst("""
+            propertyNames: true
+            dependencies: { a: {}, b: [a] }
+            additionalItems: true
+            items: [true]
+            additionalProperties: true
+            minimum: 1
+            title: 'last in the schema'
+        """.trimIndent()).ksonValue))).rootSchema
+
+        assertEquals(
+            listOf(
+                "Title", "Minimum", "PrefixItems", "Items", "AdditionalProperties", "DependentSchemas",
+                "DependentRequired", "PropertyNames"
+            ),
+            root.keywords.map { it::class.simpleName }
         )
     }
 
