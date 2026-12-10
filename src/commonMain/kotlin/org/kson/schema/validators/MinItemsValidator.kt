@@ -8,7 +8,7 @@ import org.kson.schema.JsonSchemaValidator
 import org.kson.validation.SourceContext
 import org.kson.validation.ValidationMode
 
-internal class MinItemsValidator(private val minItems: Long) : JsonSchemaValidator {
+internal class MinItemsValidator(private val minItems: Long) : Assertion {
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
         val node = ksonValue as? KsonList ?: return
         // a half-typed array hasn't reached its minimum yet — incompleteness, not a contradiction

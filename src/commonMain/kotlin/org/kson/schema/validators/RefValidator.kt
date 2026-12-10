@@ -12,31 +12,31 @@ import org.kson.value.navigation.json_pointer.fragmentPointer
 /**
  * Validator for JSON Schema `$ref` references
  *
- * @param ref the `$ref`'s value (e.g. `"#/$defs/TaskModel"`), which also names the target when it declares no
+ * @param reference the `$ref`'s value (e.g. `"#/$defs/TaskModel"`), which also names the target when it declares no
  *   `title`
- * @param baseUri the base URI [ref] is resolved against
- * @param indexedDocuments the documents [ref] is resolved among
+ * @param baseUri the base URI [reference] is resolved against
+ * @param indexedDocuments the documents [reference] is resolved among
  */
-internal class RefValidator(
-    val ref: KsonString,
+class RefValidator internal constructor(
+    internal val reference: KsonString,
     baseUri: UriReference,
     private val indexedDocuments: IndexedSchemaDocuments
-) : JsonSchemaValidator {
+) : Applicator {
     private val targetPlace: SchemaPlace?
 
-    /** Why [ref] names no schema, or null when it names one */
-    val unresolvedRef: UnresolvedRef.MissingTarget?
+    /** Why [reference] names no schema, or null when it names one */
+    internal val unresolvedRef: UnresolvedRef.MissingTarget?
 
     init {
-        val refUri = baseUri.resolve(ref.value)
+        val refUri = baseUri.resolve(reference.value)
         targetPlace = indexedDocuments.placeNamedBy(refUri)
         unresolvedRef = if (targetPlace != null) null else {
-            UnresolvedRef.MissingTarget(ref, indexedDocuments.whyNothingIsNamedBy(refUri))
+            UnresolvedRef.MissingTarget(reference, indexedDocuments.whyNothingIsNamedBy(refUri))
         }
     }
 
     /**
-     * The schema [ref] names, or null when it names none.  It is the schema at its place, so every `$ref` to that
+     * The schema [reference] names, or null when it names none.  It is the schema at its place, so every `$ref` to that
      * place has the same target.  It is read when first asked for, not when this `$ref` is read.
      */
     val target: JsonSchema? by lazy { targetPlace?.let(indexedDocuments::schemaAt) }
@@ -51,9 +51,9 @@ internal class RefValidator(
 
     /**
      * A short name for the referenced schema: its `title`, else the last JSON Pointer token of
-     * [ref] (`#/$defs/TaskModel` -> `TaskModel`), else `null`.
+     * [reference] (`#/$defs/TaskModel` -> `TaskModel`), else `null`.
      */
-    fun refShortName(): String? = (chainEnd() as? JsonObjectSchema)?.title ?: pointerTail(ref.value)
+    internal fun refShortName(): String? = (chainEnd() as? JsonObjectSchema)?.title ?: pointerTail(reference.value)
 
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
         val chain = chain
@@ -92,7 +92,7 @@ internal fun followRefs(schema: JsonSchema): RefChainEnd {
         val ref = (current as? JsonObjectSchema)?.ref ?: return RefChainEnd.Resolved(current)
         followed.add(current)
         val target = ref.target ?: return RefChainEnd.Unresolved(current, checkNotNull(ref.unresolvedRef))
-        if (followed.any { it === target }) return RefChainEnd.Unresolved(current, UnresolvedRef.Cycle(ref.ref))
+        if (followed.any { it === target }) return RefChainEnd.Unresolved(current, UnresolvedRef.Cycle(ref.reference))
         current = target
     }
 }

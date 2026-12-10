@@ -102,9 +102,9 @@ internal class JsonObjectSchema(
     val sole = keywords.singleOrNull() ?: return null
     return when (sole) {
       is RefValidator -> sole.refShortName()
-      is OneOfValidator -> combinatorDescription("one of", sole.oneOf)
-      is AnyOfValidator -> combinatorDescription("any of", sole.anyOf)
-      is AllOfValidator -> combinatorDescription("all of", sole.allOf)
+      is OneOfValidator -> combinatorDescription("one of", sole.branches)
+      is AnyOfValidator -> combinatorDescription("any of", sole.branches)
+      is AllOfValidator -> combinatorDescription("all of", sole.members)
       else -> null
     }
   }
@@ -141,7 +141,7 @@ internal class JsonObjectSchema(
         pending.add(target to followedTargets + target)
       }
       schema.keywords.filterIsInstance<AllOfValidator>()
-        .flatMap { allOf -> allOf.allOf.filterIsInstance<JsonObjectSchema>().filterNot { it.isNoSchema } }
+        .flatMap { allOf -> allOf.members.filterIsInstance<JsonObjectSchema>().filterNot { it.isNoSchema } }
         .mapTo(pending) { it to followedTargets }
     }
     return sources

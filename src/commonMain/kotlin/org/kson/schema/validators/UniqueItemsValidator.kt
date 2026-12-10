@@ -7,7 +7,7 @@ import org.kson.parser.messages.MessageType
 import org.kson.schema.JsonSchemaValidator
 import org.kson.validation.SourceContext
 
-internal class UniqueItemsValidator(private val uniqueItems: Boolean) : JsonSchemaValidator {
+internal class UniqueItemsValidator(private val uniqueItems: Boolean) : Assertion {
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
         val node = ksonValue as? KsonList ?: return
         if (uniqueItems && !areItemsUnique(node.elements)) {

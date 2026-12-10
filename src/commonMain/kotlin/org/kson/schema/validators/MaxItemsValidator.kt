@@ -7,7 +7,7 @@ import org.kson.parser.messages.MessageType
 import org.kson.schema.JsonSchemaValidator
 import org.kson.validation.SourceContext
 
-internal class MaxItemsValidator(private val maxItems: Long) : JsonSchemaValidator {
+internal class MaxItemsValidator(private val maxItems: Long) : Assertion {
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
         val node = ksonValue as? KsonList ?: return
         val actualNumItems = node.elements.size

@@ -9,7 +9,7 @@ import org.kson.schema.JsonSchemaValidator
 import kotlin.math.abs
 import kotlin.math.max
 
-internal class MultipleOfValidator(private val multipleOf: Double) : JsonSchemaValidator {
+internal class MultipleOfValidator(private val multipleOf: Double) : Assertion {
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
         val node = ksonValue as? KsonNumber ?: return
         val number = node.value.asDouble

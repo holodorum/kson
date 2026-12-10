@@ -8,7 +8,7 @@ import org.kson.parser.messages.MessageType
 import org.kson.schema.JsonSchemaValidator
 import org.kson.validation.SourceContext
 
-internal class MaxLengthValidator(private val maxLength: Long) : JsonSchemaValidator {
+internal class MaxLengthValidator(private val maxLength: Long) : Assertion {
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
         val node = ksonValue.asStringInstance() ?: return
         val actualLength = countCodePoints(node.value)

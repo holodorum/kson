@@ -7,7 +7,7 @@ import org.kson.parser.messages.MessageType
 import org.kson.schema.JsonSchemaValidator
 import org.kson.validation.SourceContext
 
-internal class PatternValidator(private val pattern: Regex) : JsonSchemaValidator {
+internal class PatternValidator(private val pattern: Regex) : Assertion {
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
         val node = ksonValue.asStringInstance() ?: return
         val str = node.value

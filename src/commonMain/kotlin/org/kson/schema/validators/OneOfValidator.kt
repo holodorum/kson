@@ -5,12 +5,13 @@ import org.kson.parser.MessageSink
 import org.kson.parser.messages.MessageType.SCHEMA_ONE_OF_MULTIPLE_MATCHES
 import org.kson.parser.messages.MessageType.SCHEMA_ONE_OF_VALIDATION_FAILED
 import org.kson.schema.JsonSchema
-import org.kson.schema.JsonSchemaValidator
 import org.kson.validation.SourceContext
 import org.kson.validation.ValidationMode
 
-internal class OneOfValidator(internal val oneOf: List<JsonSchema>) : JsonSchemaValidator {
-    private val branchesToTry = oneOf.filterNot { it.isNoSchema }
+/** The `oneOf` keyword: the instance must be valid by exactly one of its [branches] */
+class OneOfValidator internal constructor(val branches: List<JsonSchema>) : Applicator {
+
+    private val branchesToTry = branches.filterNot { it.isNoSchema }
 
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
         val matchAttemptMessageSinks: MutableList<LabelledMessageSink> = mutableListOf()

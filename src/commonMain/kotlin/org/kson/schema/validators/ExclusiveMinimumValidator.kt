@@ -7,7 +7,7 @@ import org.kson.parser.MessageSink
 import org.kson.parser.messages.MessageType
 import org.kson.schema.JsonSchemaValidator
 
-internal class ExclusiveMinimumValidator(private val exclusiveMinimum: Double) : JsonSchemaValidator {
+internal class ExclusiveMinimumValidator(private val exclusiveMinimum: Double) : Assertion {
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
         val node = ksonValue as? KsonNumber ?: return
         val number = node.value.asDouble

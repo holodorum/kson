@@ -7,7 +7,7 @@ import org.kson.parser.messages.MessageType
 import org.kson.schema.JsonSchemaValidator
 import org.kson.validation.SourceContext
 
-internal class MaxPropertiesValidator(private val maxProperties: Long) : JsonSchemaValidator {
+internal class MaxPropertiesValidator(private val maxProperties: Long) : Assertion {
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
         val node = ksonValue.asObjectInstance() ?: return
         val actualNumProperties = node.propertyMap.size

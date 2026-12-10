@@ -4,13 +4,13 @@ import org.kson.value.KsonValue
 import org.kson.schema.asObjectInstance
 import org.kson.value.KsonString
 import org.kson.parser.MessageSink
-import org.kson.schema.JsonSchemaValidator
 import org.kson.schema.JsonSchema
 import org.kson.schema.validateProperty
 import org.kson.validation.SourceContext
 
 /** The `properties` keyword: [byName] holds the schema for the value of each property it names */
-internal class PropertiesValidator(val byName: Map<KsonString, JsonSchema>) : JsonSchemaValidator {
+internal class PropertiesValidator(val byName: Map<KsonString, JsonSchema>) : Applicator {
+
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
         val node = ksonValue.asObjectInstance() ?: return
         val objectProperties = node.propertyLookup

@@ -3,22 +3,26 @@ package org.kson.schema.validators
 import org.kson.value.KsonValue
 import org.kson.parser.MessageSink
 import org.kson.schema.JsonSchema
-import org.kson.schema.JsonSchemaValidator
 import org.kson.schema.isValid
 import org.kson.validation.SourceContext
 import org.kson.validation.ValidationMode
 
 /**
- * @param thenSchema the `then` schema, or null when the schema has none
- * @param elseSchema the `else` schema, or null when the schema has none
+ * The `if` keyword with the `then` and `else` beside it, which have no effect without it: [then] applies to an
+ * instance that is valid by [condition], and [else] to one that is not.  The [condition] decides which, and
+ * constrains nothing itself.
+ *
+ * @param then the `then` schema, or null when the schema has none
+ * @param else the `else` schema, or null when the schema has none
  */
-internal class IfValidator(private val ifSchema: JsonSchema, thenSchema: JsonSchema?, elseSchema: JsonSchema?) :
-    JsonSchemaValidator {
-    private val thenSchema = thenSchema?.takeUnless { it.isNoSchema }
-    private val elseSchema = elseSchema?.takeUnless { it.isNoSchema }
+class IfValidator internal constructor(val condition: JsonSchema, val then: JsonSchema?, val `else`: JsonSchema?) :
+    Applicator {
+
+    private val thenSchema = then?.takeUnless { it.isNoSchema }
+    private val elseSchema = `else`?.takeUnless { it.isNoSchema }
 
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
-        if (ifSchema.isNoSchema) return
+        if (condition.isNoSchema) return
         branchToApply(ksonValue, sourceContext)?.validate(ksonValue, messageSink, sourceContext)
     }
 
@@ -45,5 +49,5 @@ internal class IfValidator(private val ifSchema: JsonSchema, thenSchema: JsonSch
     }
 
     private fun ifHolds(ksonValue: KsonValue, sourceContext: SourceContext): Boolean =
-        ifSchema.isValid(ksonValue, MessageSink(), sourceContext)
+        condition.isValid(ksonValue, MessageSink(), sourceContext)
 }

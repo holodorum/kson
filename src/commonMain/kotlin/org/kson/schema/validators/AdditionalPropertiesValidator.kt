@@ -5,7 +5,6 @@ import org.kson.schema.asObjectInstance
 import org.kson.parser.MessageSink
 import org.kson.parser.messages.MessageType
 import org.kson.schema.JsonBooleanSchema
-import org.kson.schema.JsonSchemaValidator
 import org.kson.schema.JsonSchema
 import org.kson.validation.SourceContext
 
@@ -22,7 +21,8 @@ internal class AdditionalPropertiesValidator(
     properties: PropertiesValidator?,
     patternProperties: PatternPropertiesValidator?,
     private val schemaTitle: String?
-) : JsonSchemaValidator {
+) : Applicator {
+
     private val namedProperties: List<String> = properties?.byName.orEmpty().keys.map { it.value }
     private val namedPropertySet: Set<String> = namedProperties.toSet()
     private val patterns: List<Regex> = patternProperties?.byPattern.orEmpty().map { it.first }
