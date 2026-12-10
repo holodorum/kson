@@ -1,72 +1,41 @@
 package org.kson.schema.validators
 
-import org.kson.value.KsonList
 import org.kson.value.KsonValue
-import org.kson.parser.Location
+import org.kson.value.KsonList
 import org.kson.parser.MessageSink
 import org.kson.parser.messages.MessageType
 import org.kson.schema.JsonSchemaValidator
+import org.kson.schema.JsonBooleanSchema
 import org.kson.schema.JsonSchema
 import org.kson.validation.SourceContext
 
-internal class ItemsValidator(private val itemsValidator: LeadingItemsValidator, private val additionalItemsValidator: AdditionalItemsValidator?) : JsonSchemaValidator {
+/**
+ * The Draft 2020-12 `items` keyword, read from a Draft 7 `items` that is one schema, or from the `additionalItems`
+ * beside an `items` that is a list of schemas: the schema for every item of an array after those [prefixItems] has
+ * schemas for, which is every item when [prefixItems] is null.
+ *
+ * @param prefixItems the keyword of the same schema that holds the schemas for the leading items, if it has one
+ */
+internal class ItemsValidator(
+    val schema: JsonSchema,
+    private val prefixItems: PrefixItemsValidator?
+) : JsonSchemaValidator {
+    private val prefixLength: Int = prefixItems?.schemas?.size ?: 0
 
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
         val node = ksonValue as? KsonList ?: return
-        val validatedCount = itemsValidator.validateArray(node, messageSink, sourceContext)
-        val remainingItems = if (validatedCount < node.elements.size) {
-            node.elements.subList(validatedCount, node.elements.size)
-        } else {
-            emptyList()
-        }
-        additionalItemsValidator?.validateArray(remainingItems, node.elements.size, node.location, messageSink, sourceContext)
-    }
-}
-
-internal sealed interface LeadingItemsValidator {
-    /**
-     * Validates leading items and returns the count of items validated (i.e., the tuple length).
-     */
-    fun validateArray(list: KsonList, messageSink: MessageSink, sourceContext: SourceContext): Int
-}
-
-internal data class LeadingItemsTupleValidator(private val schemas: List<JsonSchema>) : LeadingItemsValidator {
-    override fun validateArray(list: KsonList, messageSink: MessageSink, sourceContext: SourceContext): Int {
-        for (i in schemas.indices) {
-            if (i >= list.elements.size) {
-                break
+        if (schema.isNoSchema) return
+        val itemsAfterPrefix = node.elements.drop(prefixLength)
+        if (prefixItems != null && schema is JsonBooleanSchema) {
+            if (!schema.valid && itemsAfterPrefix.isNotEmpty()) {
+                messageSink.error(node.location, MessageType.SCHEMA_ADDITIONAL_ITEMS_NOT_ALLOWED.create(
+                    prefixLength.toString(),
+                    node.elements.size.toString()
+                ))
             }
-            if (!schemas[i].isNoSchema) schemas[i].validate(list.elements[i], messageSink, sourceContext)
+            return
         }
-        return schemas.size
-    }
-}
-
-internal data class LeadingItemsSchemaValidator(private val jsonSchema: JsonSchema): LeadingItemsValidator {
-    override fun validateArray(list: KsonList, messageSink: MessageSink, sourceContext: SourceContext): Int {
-        if (!jsonSchema.isNoSchema) list.elements.forEach {
-            jsonSchema.validate(it, messageSink, sourceContext)
-        }
-        return list.elements.size
-    }
-}
-
-internal sealed interface AdditionalItemsValidator {
-    fun validateArray(remainingItems: List<KsonValue>, actualCount: Int, location: Location, messageSink: MessageSink, sourceContext: SourceContext)
-}
-internal data class AdditionalItemsBooleanValidator(val allowed: Boolean, private val tupleLength: Int): AdditionalItemsValidator {
-    override fun validateArray(remainingItems: List<KsonValue>, actualCount: Int, location: Location, messageSink: MessageSink, sourceContext: SourceContext) {
-        if (!allowed && remainingItems.isNotEmpty()) {
-            messageSink.error(location, MessageType.SCHEMA_ADDITIONAL_ITEMS_NOT_ALLOWED.create(
-                tupleLength.toString(),
-                actualCount.toString()
-            ))
-        }
-    }
-}
-internal data class AdditionalItemsSchemaValidator(val schema: JsonSchema): AdditionalItemsValidator {
-    override fun validateArray(remainingItems: List<KsonValue>, actualCount: Int, location: Location, messageSink: MessageSink, sourceContext: SourceContext) {
-        if (!schema.isNoSchema) remainingItems.forEach {
+        itemsAfterPrefix.forEach {
             schema.validate(it, messageSink, sourceContext)
         }
     }

@@ -187,9 +187,7 @@ internal class JsonObjectSchema(
       ?.mapTo(mutableSetOf()) { it.value } ?: emptySet()
 
   private fun ownPropertySchemas(): Map<KsonString, JsonSchema> =
-    keywords.filterIsInstance<PropertiesValidator>()
-      .firstOrNull()
-      ?.propertySchemas ?: emptyMap()
+    keywords.filterIsInstance<PropertiesValidator>().firstOrNull()?.byName ?: emptyMap()
 
   override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) =
     validate(ksonValue, messageSink, sourceContext, propertyName = null)
