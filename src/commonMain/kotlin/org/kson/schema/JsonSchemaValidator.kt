@@ -19,77 +19,43 @@ interface JsonSchemaValidator: Validator {
     fun pinnedValues(): Set<KsonValue>? = null
 }
 
-internal abstract class JsonNumberValidator : JsonSchemaValidator {
-    final override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
-        if (ksonValue !is KsonNumber) {
-            return
-        }
-
-        validateNumber(ksonValue, messageSink)
-    }
-
-    abstract fun validateNumber(node: KsonNumber, messageSink: MessageSink)
+/**
+ * This value as the object a keyword for objects validates, or null when it is none.  An embed block is validated
+ * as its object form.
+ */
+internal fun KsonValue.asObjectInstance(): KsonObject? = when (this) {
+    is KsonObject -> this
+    is EmbedBlock -> asKsonObject()
+    else -> null
 }
 
-internal abstract class JsonArrayValidator : JsonSchemaValidator {
-    final override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
-        if (ksonValue !is KsonList) {
-            return
-        }
-
-        validateArray(ksonValue, messageSink, sourceContext)
-    }
-
-    abstract fun validateArray(node: KsonList, messageSink: MessageSink, sourceContext: SourceContext)
+/**
+ * This value as the string a keyword for strings validates, or null when it is none.  An embed block is validated
+ * as its content.
+ */
+internal fun KsonValue.asStringInstance(): KsonString? = when (this) {
+    is KsonString -> this
+    is EmbedBlock -> embedContent
+    else -> null
 }
 
-internal abstract class JsonObjectValidator : JsonSchemaValidator {
-    final override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
-        val ksonObject = if (ksonValue is KsonObject)
-            ksonValue
-        else if (ksonValue is EmbedBlock) {
-            ksonValue.asKsonObject()
+/**
+ * Count Unicode code points in a string, not UTF-16 code units.
+ * This is required by JSON Schema specification.
+ */
+internal fun countCodePoints(str: String): Int {
+    var count = 0
+    var index = 0
+    while (index < str.length) {
+        val char = str[index]
+        index += if (char.isHighSurrogate() && index + 1 < str.length && str[index + 1].isLowSurrogate()) {
+            // This is a surrogate pair, count as one code point
+            2
         } else {
-            return
+            // Regular character, count as one code point
+            1
         }
-
-        validateObject(ksonObject, messageSink, sourceContext)
+        count++
     }
-
-    abstract fun validateObject(node: KsonObject, messageSink: MessageSink, sourceContext: SourceContext)
-}
-
-internal abstract class JsonStringValidator : JsonSchemaValidator {
-    final override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
-        val stringValue = when (ksonValue) {
-            is KsonString -> ksonValue
-            is EmbedBlock -> ksonValue.embedContent
-            else -> return
-        }
-
-        validateString(stringValue, messageSink, sourceContext)
-    }
-
-    abstract fun validateString(node: KsonString, messageSink: MessageSink, sourceContext: SourceContext)
-
-    /**
-     * Count Unicode code points in a string, not UTF-16 code units.
-     * This is required by JSON Schema specification.
-     */
-    protected fun countCodePoints(str: String): Int {
-        var count = 0
-        var index = 0
-        while (index < str.length) {
-            val char = str[index]
-            index += if (char.isHighSurrogate() && index + 1 < str.length && str[index + 1].isLowSurrogate()) {
-                // This is a surrogate pair, count as one code point
-                2
-            } else {
-                // Regular character, count as one code point
-                1
-            }
-            count++
-        }
-        return count
-    }
+    return count
 }

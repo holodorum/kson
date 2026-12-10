@@ -5,13 +5,14 @@ import org.kson.value.KsonValue
 import org.kson.parser.Location
 import org.kson.parser.MessageSink
 import org.kson.parser.messages.MessageType
-import org.kson.schema.JsonArrayValidator
+import org.kson.schema.JsonSchemaValidator
 import org.kson.schema.JsonSchema
 import org.kson.validation.SourceContext
 
-internal class ItemsValidator(private val itemsValidator: LeadingItemsValidator, private val additionalItemsValidator: AdditionalItemsValidator?) : JsonArrayValidator() {
+internal class ItemsValidator(private val itemsValidator: LeadingItemsValidator, private val additionalItemsValidator: AdditionalItemsValidator?) : JsonSchemaValidator {
 
-    override fun validateArray(node: KsonList, messageSink: MessageSink, sourceContext: SourceContext) {
+    override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
+        val node = ksonValue as? KsonList ?: return
         val validatedCount = itemsValidator.validateArray(node, messageSink, sourceContext)
         val remainingItems = if (validatedCount < node.elements.size) {
             node.elements.subList(validatedCount, node.elements.size)

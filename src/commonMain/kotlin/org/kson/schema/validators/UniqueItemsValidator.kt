@@ -4,11 +4,12 @@ import org.kson.value.KsonList
 import org.kson.value.KsonValue
 import org.kson.parser.MessageSink
 import org.kson.parser.messages.MessageType
-import org.kson.schema.JsonArrayValidator
+import org.kson.schema.JsonSchemaValidator
 import org.kson.validation.SourceContext
 
-internal class UniqueItemsValidator(private val uniqueItems: Boolean) : JsonArrayValidator() {
-    override fun validateArray(node: KsonList, messageSink: MessageSink, sourceContext: SourceContext) {
+internal class UniqueItemsValidator(private val uniqueItems: Boolean) : JsonSchemaValidator {
+    override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
+        val node = ksonValue as? KsonList ?: return
         if (uniqueItems && !areItemsUnique(node.elements)) {
             messageSink.error(node.location, MessageType.SCHEMA_ARRAY_ITEMS_NOT_UNIQUE.create())
         }

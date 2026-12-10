@@ -1,12 +1,13 @@
 package org.kson.schema.validators
 
-import org.kson.value.KsonObject
+import org.kson.value.KsonValue
+import org.kson.schema.asObjectInstance
 import org.kson.value.KsonString
 import org.kson.value.KsonObjectProperty
 import org.kson.parser.Location
 import org.kson.parser.MessageSink
 import org.kson.parser.messages.MessageType
-import org.kson.schema.JsonObjectValidator
+import org.kson.schema.JsonSchemaValidator
 import org.kson.schema.JsonSchema
 import org.kson.schema.validateProperty
 import org.kson.validation.SourceContext
@@ -17,9 +18,10 @@ internal data class CompiledPatternSchema(val regex: Regex, val schema: JsonSche
 internal class PropertiesValidator(internal val propertySchemas: Map<KsonString, JsonSchema>?,
                           private val compiledPatterns: List<CompiledPatternSchema>?,
                           private val additionalPropertiesValidator: AdditionalPropertiesValidator?)
-    : JsonObjectValidator() {
+    : JsonSchemaValidator {
 
-    override fun validateObject(node: KsonObject, messageSink: MessageSink, sourceContext: SourceContext) {
+    override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
+        val node = ksonValue.asObjectInstance() ?: return
         val objectProperties = node.propertyLookup
         val seenKeys = mutableSetOf<String>()
 
