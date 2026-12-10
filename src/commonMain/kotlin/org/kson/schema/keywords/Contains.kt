@@ -9,9 +9,10 @@ import org.kson.validation.SourceContext
 import org.kson.validation.ValidationMode
 
 /**
- * The `contains` keyword: at least one item of an array must be valid by [schema].
+ * The `contains` keyword: at least one item of an array must be valid by [schema].  [forItem] gives no schema for
+ * any item.
  */
-internal class Contains(override val schema: JsonSchema) : SingleSchemaApplicator {
+internal class Contains(override val schema: JsonSchema) : ChildApplicator, SingleSchemaApplicator {
 
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
         val node = ksonValue as? KsonList ?: return

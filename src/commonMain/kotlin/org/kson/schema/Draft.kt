@@ -10,8 +10,8 @@ internal interface Draft {
     fun keywordsOf(schema: KsonValue): Map<String, KsonValue>
 
     /**
-     * The schema read from [schemaObject], the value at [place] among [indexedDocuments], under [baseUri].  Its
-     * keywords are read from the properties that apply ([keywordsOf]).
+     * The schema read from [schemaObject], the value at [place] among [indexedDocuments], whose base URI is
+     * [baseUri].  Its keywords are read from the properties that apply ([keywordsOf]).
      */
     fun read(
         place: SchemaPlace,

@@ -18,17 +18,16 @@ import org.kson.validation.SourceContext
  */
 internal class AdditionalProperties(
     override val schema: JsonSchema,
-    properties: Properties?,
-    patternProperties: PatternProperties?,
+    private val properties: Properties?,
+    private val patternProperties: PatternProperties?,
     private val title: String?
-) : SingleSchemaApplicator {
+) : ChildApplicator, SingleSchemaApplicator {
 
-    private val namedProperties: List<String> = properties?.byName.orEmpty().keys.map { it.value }
-    private val namedPropertySet: Set<String> = namedProperties.toSet()
-    private val patterns: List<Regex> = patternProperties?.byPattern.orEmpty().map { it.first }
+    override fun forProperty(name: String): List<JsonSchema> = if (isAdditional(name)) listOf(schema) else emptyList()
 
     private fun isAdditional(propertyName: String): Boolean =
-        propertyName !in namedPropertySet && patterns.none { it.containsMatchIn(propertyName) }
+        properties?.forProperty(propertyName).isNullOrEmpty() &&
+            patternProperties?.forProperty(propertyName).isNullOrEmpty()
 
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
         val node = ksonValue.asObjectInstance() ?: return
@@ -36,8 +35,9 @@ internal class AdditionalProperties(
         val additionalProperties = node.propertyMap.filter { isAdditional(it.key) }.values
         if (schema is JsonBooleanSchema) {
             if (schema.valid) return
-            val allowedPropertiesString = namedProperties.joinToString(", ")
-            val allowedPatternsString = patterns.joinToString(" or ") { "'${it.pattern}'" }
+            val allowedPropertiesString = properties?.byName.orEmpty().keys.joinToString(", ") { it.value }
+            val allowedPatternsString =
+                patternProperties?.byPattern.orEmpty().joinToString(" or ") { "'${it.first.pattern}'" }
             additionalProperties.forEach { property ->
                 messageSink.error(
                     property.propName.location, MessageType.SCHEMA_ADDITIONAL_PROPERTIES_NOT_ALLOWED.create(

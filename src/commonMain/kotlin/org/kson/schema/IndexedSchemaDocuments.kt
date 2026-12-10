@@ -27,8 +27,9 @@ internal data class SchemaPlace(val document: Int, val path: List<String>) {
  * Indexes the schemas in [root] and [additionalDocuments] by retrieval URI and `$id`, to resolve `$ref`s among them.
  * It fetches no documents: [missingDocumentUris] lists those still needed.
  *
- * A schema is a document's root, a subschema under one of Draft 7's subschema keywords, or a value a `$ref` points
- * to.  Only the `$id`s of schemas change base URIs.
+ * The index's schemas are each document's root and, in turn, every value under a subschema keyword of one of them or
+ * named by the `$ref` of one of them.  A string `$ref` hides the keywords beside it, as Draft 7 ignores them.  Only
+ * the `$id`s of the index's schemas change base URIs.
  *
  * A URI several schemas share identifies the document retrieved from it, or else the deepest schema with that `$id`.
  * Ties go to the last one, in the order: [root], [additionalDocuments].  The built-in Draft 7 meta-schema yields its
@@ -82,6 +83,7 @@ class IndexedSchemaDocuments(
         Indexer().indexDocuments()
     }
 
+    /** The place of [root]'s value */
     internal val rootPlace = SchemaPlace(ROOT_DOCUMENT, emptyList())
 
     /** The schema [root] holds */
@@ -190,6 +192,15 @@ class IndexedSchemaDocuments(
             schemas[enclosing]?.let { baseUri.withIdOf(it, draft) } ?: baseUri
         }
 
+    /**
+     * Returns the base URI of the schema read from the value at [place]: [the value's][baseUriOf], changed by the
+     * value's `$id` only when the value is among the index's [schemas]
+     */
+    internal fun baseUriOfSchemaAt(place: SchemaPlace): UriReference {
+        val baseUri = baseUriOf(place)
+        return schemas[place]?.let { baseUri.withIdOf(it, draft) } ?: baseUri
+    }
+
     /** Returns the places of the values enclosing the value at [place], outermost first */
     private fun enclosingPlaces(place: SchemaPlace): List<SchemaPlace> =
         place.path.indices.map { SchemaPlace(place.document, place.path.subList(0, it)) }
@@ -249,7 +260,7 @@ class IndexedSchemaDocuments(
             val value = schemas.getValue(schema)
             val keywords = draft.keywordsOf(value)
             val baseUri = baseUriOf(schema)
-            if (keywords[$$"$id"] is KsonString) identifyById(schema, baseUri.withIdOf(value, draft))
+            if (keywords[$$"$id"] is KsonString) identifyById(schema, baseUriOfSchemaAt(schema))
             (keywords[$$"$ref"] as? KsonString)?.let { follow(schema, baseUri.resolve(it.value)) }
             draft.subschemaPaths(value).forEach { register(schema.below(it)) }
         }

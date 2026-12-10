@@ -18,8 +18,10 @@ import org.kson.validation.SourceContext
 internal class Items(
     override val schema: JsonSchema,
     private val prefixItems: PrefixItems?
-) : SingleSchemaApplicator {
+) : ChildApplicator, SingleSchemaApplicator {
     private val prefixLength: Int = prefixItems?.schemas?.size ?: 0
+
+    override fun forItem(index: Int): List<JsonSchema> = if (index >= prefixLength) listOf(schema) else emptyList()
 
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
         val node = ksonValue as? KsonList ?: return

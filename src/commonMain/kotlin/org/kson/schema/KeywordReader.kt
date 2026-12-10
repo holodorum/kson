@@ -7,6 +7,7 @@ import org.kson.parser.messages.Message
 import org.kson.schema.keywords.Keyword
 import org.kson.schema.keywords.Ref
 import org.kson.uri.UriReference
+import org.kson.value.KsonObject
 import org.kson.value.KsonString
 import org.kson.value.KsonValue
 
@@ -28,12 +29,13 @@ internal fun interface KeywordReader {
 }
 
 /**
- * The reading of [properties], properties of the schema object at [place], under [baseUri].  It gives a
- * [KeywordReader] the values of [properties], the schemas below them and the [keywords] read before it, and collects
- * the [errors].
+ * The reading of [properties], properties of the schema object [schemaObject] at [place], whose base URI is
+ * [baseUri].  It gives a [KeywordReader] the values of [properties], the schemas below them and the [keywords] read
+ * before it, and collects the [errors].
  */
 internal class SchemaReading(
     private val place: SchemaPlace,
+    private val schemaObject: KsonObject,
     private val properties: Map<String, KsonValue>,
     private val baseUri: UriReference,
     private val indexedDocuments: IndexedSchemaDocuments
@@ -81,4 +83,8 @@ internal class SchemaReading(
         }
         return keywords
     }
+
+    /** The schema with the [keywords] and the [errors] of this reading and with [keywordsBesideRef] */
+    fun schema(keywordsBesideRef: Lazy<List<Keyword>>) =
+        JsonObjectSchema(schemaObject, baseUri, errors, keywords, keywordsBesideRef)
 }

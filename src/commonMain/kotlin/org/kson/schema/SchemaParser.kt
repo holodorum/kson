@@ -25,11 +25,11 @@ internal object SchemaParser {
      */
     fun read(place: SchemaPlace, indexedDocuments: IndexedSchemaDocuments): JsonSchema {
         val value = checkNotNull(indexedDocuments.valueAt(place))
-        val baseUri = indexedDocuments.baseUriOf(place)
+        val baseUri = indexedDocuments.baseUriOfSchemaAt(place)
         return when (value) {
-            is KsonBoolean -> JsonBooleanSchema(value.value)
+            is KsonBoolean -> JsonBooleanSchema(value, baseUri)
             is KsonObject -> indexedDocuments.draft.read(place, value, baseUri, indexedDocuments)
-            else -> MalformedSchema(value)
+            else -> MalformedSchema(value, baseUri)
         }
     }
 

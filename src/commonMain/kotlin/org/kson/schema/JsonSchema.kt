@@ -1,11 +1,14 @@
 package org.kson.schema
+import org.kson.value.KsonBoolean
 import org.kson.value.KsonNumber
+import org.kson.value.KsonObject
 import org.kson.value.KsonString
 import org.kson.value.KsonValue
 import org.kson.parser.LoggedMessage
 import org.kson.parser.MessageSink
 import org.kson.parser.NumberParser
 import org.kson.parser.messages.MessageType
+import org.kson.uri.UriReference
 import org.kson.schema.keywords.*
 import org.kson.schema.keywords.Enum
 import org.kson.validation.SourceContext
@@ -15,10 +18,22 @@ import org.kson.validation.Validator
 private const val GENERIC_OBJECT_SCHEMA_DESCRIPTION = "JSON Object Schema"
 
 /**
- * Base [JsonSchema] type that [KsonValue]s may be validated against.  There is one per [SchemaPlace], however
- * many keywords and `$ref`s lead to it.
+ * Base [JsonSchema] type that [KsonValue]s may be validated against.  There is one per value an
+ * [IndexedSchemaDocuments] reads as a schema, however many keywords and `$ref`s lead to it.
  */
 sealed interface JsonSchema: Validator {
+  /** The value this schema was read from */
+  val source: KsonValue
+
+  /**
+   * The base URI that URI references in this schema resolve against (Draft 7 Core 8.2): its `$id` resolved against
+   * the base URI of its parent schema, or of its document for a root schema.  A schema without an `$id`, or with a
+   * string `$ref`, has that base URI itself: Draft 7 ignores the keywords beside the `$ref`, `$id` among them.  So
+   * does a schema read from a value that is not among the [index's][IndexedSchemaDocuments] schemas, such as one under
+   * those keywords.
+   */
+  val baseUri: UriReference
+
   /**
    * What is wrong with this schema and with its subschemas, in the order they were read.  The target of a `$ref`
    * is not a subschema: its errors are its own.
@@ -26,7 +41,7 @@ sealed interface JsonSchema: Validator {
   val errors: List<LoggedMessage>
 
   /**
-   * True when this is no schema to validate by: its value is neither an object nor a boolean, or its `$ref`
+   * True when this is no schema to validate by: its [source] is neither an object nor a boolean, or its `$ref`
    * names nothing.  A keyword that applies such a schema constrains nothing by it.  Validating by it directly
    * reports its [errors].
    */
@@ -37,6 +52,12 @@ sealed interface JsonSchema: Validator {
    * instance is of a type it allows, the others in this order.
    */
   val keywords: List<Keyword>
+
+  /**
+   * The keywords of the properties beside this schema's string `$ref`.  Draft 7 applies only the `$ref` of a schema
+   * that has one, so these are not among [keywords] and validation never applies them.
+   */
+  val keywordsBesideRef: List<Keyword> get() = emptyList()
 
   /**
    * A guaranteed non-null description for this schema that may be used in user-facing messages.  Should be defaulted
@@ -74,9 +95,15 @@ internal fun JsonSchema.isValid(
  * The main [JsonSchema] object representation
  */
 internal class JsonObjectSchema(
+    override val source: KsonObject,
+    override val baseUri: UriReference,
     override val errors: List<LoggedMessage>,
-    override val keywords: List<Keyword>
+
+    override val keywords: List<Keyword>,
+    keywordsBesideRef: Lazy<List<Keyword>>
 ) : JsonSchema {
+
+  override val keywordsBesideRef: List<Keyword> by keywordsBesideRef
 
   /** The keyword of this schema that is a [K], or null when it has none */
   inline fun <reified K : Keyword> keyword(): K? = keywords.keyword<K>()
@@ -226,7 +253,11 @@ internal class JsonObjectSchema(
 /**
  * The most basic valid JsonSchema: `true` accepts all Json, `false` accepts none.
  */
-internal class JsonBooleanSchema(val valid: Boolean) : JsonSchema {
+internal class JsonBooleanSchema(
+  override val source: KsonBoolean,
+  override val baseUri: UriReference
+) : JsonSchema {
+  val valid: Boolean get() = source.value
   override val errors: List<LoggedMessage> get() = emptyList()
   override val isNoSchema: Boolean get() = false
   override val keywords: List<Keyword> get() = emptyList()
@@ -241,8 +272,11 @@ internal class JsonBooleanSchema(val valid: Boolean) : JsonSchema {
   }
 }
 
-/** The value [source] where a schema is expected, which is neither an object nor a boolean */
-internal class MalformedSchema(source: KsonValue) : JsonSchema {
+/** A value where a schema is expected that is neither an object nor a boolean */
+internal class MalformedSchema(
+  override val source: KsonValue,
+  override val baseUri: UriReference
+) : JsonSchema {
   override val errors: List<LoggedMessage> =
     listOf(LoggedMessage(source.location, MessageType.SCHEMA_OBJECT_OR_BOOLEAN.create()))
   override val isNoSchema: Boolean get() = true

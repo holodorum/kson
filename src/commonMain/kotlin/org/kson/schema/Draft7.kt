@@ -59,15 +59,28 @@ internal object Draft7 : Draft {
         return if (ref is KsonString) mapOf($$"$ref" to ref) else properties
     }
 
+    /**
+     * The keywords of the properties beside a string `$ref` are the schema's [JsonSchema.keywordsBesideRef], read
+     * only when something asks for them, and what is wrong with them is not among the schema's errors.
+     */
     override fun read(
         place: SchemaPlace,
         schemaObject: KsonObject,
         baseUri: UriReference,
         indexedDocuments: IndexedSchemaDocuments
     ): JsonObjectSchema {
-        val reading = SchemaReading(place, keywordsOf(schemaObject), baseUri, indexedDocuments)
+        val properties = keywordsOf(schemaObject)
+        val reading = SchemaReading(place, schemaObject, properties, baseUri, indexedDocuments)
         reading.read(readers)
-        return JsonObjectSchema(reading.errors, reading.keywords)
+        val keywordsBesideRef = if (properties.size == schemaObject.propertyLookup.size) {
+            lazyOf(emptyList())
+        } else {
+            lazy {
+                val propertiesBesideRef = schemaObject.propertyLookup - properties.keys
+                SchemaReading(place, schemaObject, propertiesBesideRef, baseUri, indexedDocuments).read(readers)
+            }
+        }
+        return reading.schema(keywordsBesideRef)
     }
 
     override fun subschemaPaths(schema: KsonValue): List<List<String>> {

@@ -1,6 +1,7 @@
 package org.kson.schema.keywords
 
 import org.kson.KsonCore
+import org.kson.parser.messages.MessageType
 import org.kson.schema.IndexedSchemaDocuments
 import org.kson.schema.JsonSchema
 import org.kson.schema.SchemaDocument
@@ -54,5 +55,32 @@ class RefTest {
         val end = assertIs<RefChainEnd.Unresolved>(followRefs(indexedDocuments.rootSchema))
         assertSame(indexedDocuments.definition("a"), end.schema)
         assertEquals("#/nope", assertIs<UnresolvedRef.MissingTarget>(end.unresolvedRef).ref.value)
+    }
+
+    @Test
+    fun theKeywordsBesideARefAreReadWithoutAddingToTheSchemasErrors() {
+        val indexedDocuments = indexed(
+            $$"""
+                '$ref': '#/nope'
+                minimum: x
+                properties: { p: { title: beside } }
+            """.trimIndent()
+        )
+        val root = indexedDocuments.rootSchema
+        assertIs<Ref>(root.keywords.single())
+
+        val beside = root.keywordsBesideRef.filterIsInstance<Properties>().single()
+        assertSame(
+            indexedDocuments.schemaAt(indexedDocuments.rootPlace.below(listOf("properties", "p"))),
+            beside.byName.values.single()
+        )
+        assertEquals(listOf(MessageType.SCHEMA_REF_RESOLUTION_FAILED), root.errors.map { it.message.type })
+    }
+
+    @Test
+    fun besideARefThatIsNoStringEveryKeywordApplies() {
+        val root = indexed($$"{ '$ref': 42, minimum: 1 }").rootSchema
+        assertIs<Minimum>(root.keywords.single())
+        assertEquals(emptyList(), root.keywordsBesideRef)
     }
 }

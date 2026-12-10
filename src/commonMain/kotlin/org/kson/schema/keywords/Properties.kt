@@ -8,7 +8,10 @@ import org.kson.schema.validateProperty
 import org.kson.validation.SourceContext
 
 /** The `properties` keyword: [byName] holds the schema for the value of each property it names */
-internal class Properties(val byName: Map<KsonString, JsonSchema>) : Applicator {
+internal class Properties(val byName: Map<KsonString, JsonSchema>) : ChildApplicator {
+    private val schemasByName: Map<String, JsonSchema> = byName.mapKeys { it.key.value }
+
+    override fun forProperty(name: String): List<JsonSchema> = listOfNotNull(schemasByName[name])
 
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
         val node = ksonValue.asObjectInstance() ?: return

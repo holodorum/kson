@@ -20,6 +20,7 @@ class Draft7Test {
         val indexedDocuments = IndexedSchemaDocuments(SchemaDocument(schema))
         val reading = SchemaReading(
             indexedDocuments.rootPlace,
+            schema,
             schema.propertyLookup,
             indexedDocuments.rootBaseUri,
             indexedDocuments

@@ -3,6 +3,7 @@ package org.kson.schema
 import org.kson.KsonCore
 import org.kson.parser.messages.MessageType
 import org.kson.schema.keywords.Defs
+import org.kson.schema.keywords.Properties
 import org.kson.uri.UriReference
 import org.kson.value.KsonObject
 import org.kson.value.KsonString
@@ -10,6 +11,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -989,5 +991,140 @@ class IndexedSchemaDocumentsTest {
         assertIs<JsonObjectSchema>(a)
         assertSame(a, refTargetOf("p"))
         assertSame(a, refTargetOf("q"))
+    }
+
+    @Test
+    fun aSchemaKnowsItsValueAndTheBaseUriItsIdGivesIt() {
+        // `b` has no `$id`, so its base URI is that of `a`, its parent schema
+        val root = value(
+            $$"""
+                '$id': 'https://example.org/root/'
+                definitions:
+                  a:
+                    '$id': 'child'
+                    properties:
+                      b: { type: string }
+            """.trimIndent()
+        )
+        val indexedDocuments = IndexedSchemaDocuments(SchemaDocument(root))
+        val aPlace = indexedDocuments.rootPlace.below(listOf("definitions", "a"))
+        val a = indexedDocuments.schemaAt(aPlace)
+        val b = indexedDocuments.schemaAt(aPlace.below(listOf("properties", "b")))
+
+        val aValue = (root.propertyLookup.getValue("definitions") as KsonObject).propertyLookup.getValue("a")
+        assertSame(aValue, a.source)
+        assertEquals("https://example.org/root/", indexedDocuments.rootSchema.baseUri.toString())
+        assertEquals("https://example.org/root/child", a.baseUri.toString())
+        assertEquals("https://example.org/root/child", b.baseUri.toString())
+    }
+
+    @Test
+    fun anIdBesideARefGivesNoBaseUriAndTheRefResolvesWithoutIt() {
+        // were `a`'s `$id` applied, `b.json` would name http://example.org/root/elsewhere/b.json, which is no schema
+        val indexedDocuments = IndexedSchemaDocuments(SchemaDocument(value(
+            $$"""
+                '$id': 'http://example.org/root/'
+                definitions:
+                  a: { '$id': 'elsewhere/', '$ref': 'b.json' }
+                  b: { '$id': 'b.json' }
+            """.trimIndent()
+        )))
+        val definitions = indexedDocuments.rootPlace.below(listOf("definitions"))
+        val a = assertIs<JsonObjectSchema>(indexedDocuments.schemaAt(definitions.below(listOf("a"))))
+
+        assertEquals("http://example.org/root/", a.baseUri.toString())
+        assertSame(indexedDocuments.schemaAt(definitions.below(listOf("b"))), a.ref?.target)
+    }
+
+    @Test
+    fun anIdUnderTheKeywordsBesideARefSetsNoBaseUri() {
+        val indexedDocuments = IndexedSchemaDocuments(SchemaDocument(
+            value(
+                $$"""
+                    '$ref': '#/nope'
+                    properties:
+                      a:
+                        '$id': 'http://example.com/x/'
+                        properties:
+                          b: {}
+                """.trimIndent()
+            ),
+            UriReference.parse("http://example.com/root.json")
+        ))
+        val besideRef = indexedDocuments.rootSchema.keywordsBesideRef
+        val a = besideRef.filterIsInstance<Properties>().single().forProperty("a").single()
+        val b = a.keywords.filterIsInstance<Properties>().single().forProperty("b").single()
+
+        assertEquals("http://example.com/root.json", a.baseUri.toString())
+        assertEquals("http://example.com/root.json", b.baseUri.toString())
+    }
+
+    @Test
+    fun anIdOfATargetOfARefUnderTheKeywordsBesideARefSetsNoBaseUri() {
+        // the root's `$ref` leaves `a` out of the index's schemas, so its `$ref` registers nothing and `t` stays data
+        val indexedDocuments = IndexedSchemaDocuments(SchemaDocument(
+            value(
+                $$"""
+                    '$ref': '#/nope'
+                    properties: { a: { '$ref': '#/stash/t' } }
+                    stash: { t: { '$id': 'http://example.com/x/', properties: { p: {} } } }
+                """.trimIndent()
+            ),
+            UriReference.parse("http://example.com/root.json")
+        ))
+        val besideRef = indexedDocuments.rootSchema.keywordsBesideRef
+        val a = assertIs<JsonObjectSchema>(besideRef.filterIsInstance<Properties>().single().forProperty("a").single())
+        val t = assertNotNull(a.ref?.target)
+        val p = t.keywords.filterIsInstance<Properties>().single().forProperty("p").single()
+
+        assertEquals("http://example.com/root.json", t.baseUri.toString())
+        assertEquals("http://example.com/root.json", p.baseUri.toString())
+    }
+
+    @Test
+    fun anIdOfATargetOfARefInAnIndexedSchemaSetsABaseUri() {
+        // the root has no `$ref`, so `a` is among the index's schemas and its `$ref` makes `t` one too
+        val indexedDocuments = IndexedSchemaDocuments(SchemaDocument(
+            value(
+                $$"""
+                    properties: { a: { '$ref': '#/stash/t' } }
+                    stash: { t: { '$id': 'http://example.com/x/', properties: { p: {} } } }
+                """.trimIndent()
+            ),
+            UriReference.parse("http://example.com/root.json")
+        ))
+        val keywords = indexedDocuments.rootSchema.keywords
+        val a = assertIs<JsonObjectSchema>(keywords.filterIsInstance<Properties>().single().forProperty("a").single())
+        val t = assertNotNull(a.ref?.target)
+        val p = t.keywords.filterIsInstance<Properties>().single().forProperty("p").single()
+
+        assertEquals("http://example.com/x/", t.baseUri.toString())
+        assertEquals("http://example.com/x/", p.baseUri.toString())
+    }
+
+    @Test
+    fun aRefInsideASchemaWithAnIdResolvesAgainstThatId() {
+        // `target.json` resolves against `a`'s `$id`, so it names the `target` inside `a`, not the one beside `a`
+        val indexedDocuments = IndexedSchemaDocuments(SchemaDocument(value(
+            $$"""
+                '$id': 'http://example.org/root/'
+                definitions:
+                  a:
+                    '$id': 'a/'
+                    properties:
+                      p: { '$ref': 'target.json' }
+                      .
+                    definitions:
+                      target: { '$id': 'target.json' }
+                      .
+                    .
+                  target: { '$id': 'target.json' }
+            """.trimIndent()
+        )))
+        val aPlace = indexedDocuments.rootPlace.below(listOf("definitions", "a"))
+        val p = assertIs<JsonObjectSchema>(indexedDocuments.schemaAt(aPlace.below(listOf("properties", "p"))))
+
+        assertEquals("http://example.org/root/a/", p.baseUri.toString())
+        assertSame(indexedDocuments.schemaAt(aPlace.below(listOf("definitions", "target"))), p.ref?.target)
     }
 }

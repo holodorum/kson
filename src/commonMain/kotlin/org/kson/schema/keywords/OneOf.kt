@@ -9,7 +9,7 @@ import org.kson.validation.SourceContext
 import org.kson.validation.ValidationMode
 
 /** The `oneOf` keyword: the instance must be valid by exactly one of its [branches] */
-class OneOf internal constructor(val branches: List<JsonSchema>) : Applicator {
+class OneOf internal constructor(override val branches: List<JsonSchema>) : BranchingApplicator {
 
     private val branchesToTry = branches.filterNot { it.isNoSchema }
 

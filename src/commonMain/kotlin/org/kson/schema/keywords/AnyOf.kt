@@ -7,7 +7,7 @@ import org.kson.schema.JsonSchema
 import org.kson.validation.SourceContext
 
 /** The `anyOf` keyword: the instance must be valid by at least one of its [branches] */
-class AnyOf internal constructor(val branches: List<JsonSchema>) : Applicator {
+class AnyOf internal constructor(override val branches: List<JsonSchema>) : BranchingApplicator {
 
     private val branchesToTry = branches.filterNot { it.isNoSchema }
 

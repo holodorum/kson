@@ -9,7 +9,10 @@ import org.kson.validation.SourceContext
  * The `patternProperties` keyword: [byPattern] holds each pattern with the schema for the value of every property
  * whose name it matches.  A property is validated by the schema of every pattern that matches it.
  */
-internal class PatternProperties(val byPattern: List<Pair<Regex, JsonSchema>>) : Applicator {
+internal class PatternProperties(val byPattern: List<Pair<Regex, JsonSchema>>) : ChildApplicator {
+
+    override fun forProperty(name: String): List<JsonSchema> =
+        byPattern.filter { (regex, _) -> regex.containsMatchIn(name) }.map { it.second }
 
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
         val node = ksonValue.asObjectInstance() ?: return

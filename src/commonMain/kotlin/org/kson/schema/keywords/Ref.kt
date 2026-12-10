@@ -80,8 +80,9 @@ internal sealed interface RefChainEnd {
 }
 
 /**
- * Follows the `$ref` of [schema] to its target, the target's `$ref` to its own target, and so on.  The chain ends
- * at a schema without a `$ref`, or at one whose `$ref` names nothing or leads back to a schema in the chain.
+ * Follows the `$ref` of [schema] to its target, the target's `$ref` to its own target, and so on, passing over the
+ * keywords beside each `$ref`: Draft 7 applies only the `$ref` of a schema that has one.  The chain ends at a schema
+ * without a `$ref`, or at one whose `$ref` names nothing or leads back to a schema in the chain.
  */
 internal fun followRefs(schema: JsonSchema): RefChainEnd {
     val followed = mutableListOf<JsonSchema>()
