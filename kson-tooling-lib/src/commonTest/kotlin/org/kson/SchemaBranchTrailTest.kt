@@ -59,7 +59,9 @@ class SchemaBranchTrailTest {
     }
 
     private fun describe(step: BranchStep, schemaValue: KsonValue): String {
-        val node = pointerTo(step.choice.node, schemaValue) ?: fail("choice not in the schema")
+        val first = pointerTo(step.choice.schemas.first(), schemaValue) ?: fail("choice not in the schema")
+        // a `oneOf` or `anyOf` is named by its list, which holds its first branch
+        val node = if (step.branch is Branch.Index) first.substringBeforeLast("/") else first
         return "$node took ${describe(step.branch)} at depth ${step.choice.depth}"
     }
 

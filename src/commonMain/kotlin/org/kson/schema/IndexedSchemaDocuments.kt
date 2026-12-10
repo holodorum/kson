@@ -87,7 +87,7 @@ class IndexedSchemaDocuments(
     internal val rootPlace = SchemaPlace(ROOT_DOCUMENT, emptyList())
 
     /** The schema [root] holds */
-    internal val rootSchema: JsonSchema get() = schemaAt(rootPlace)
+    val rootSchema: JsonSchema get() = schemaAt(rootPlace)
 
     /**
      * The schema at [place], which must hold a value.  There is one schema per place: it is read when first asked
@@ -95,19 +95,6 @@ class IndexedSchemaDocuments(
      */
     internal fun schemaAt(place: SchemaPlace): JsonSchema =
         withLock(schemasRead) { schemasRead[place] ?: SchemaParser.read(place, this).also { schemasRead[place] = it } }
-
-    /**
-     * The schema read from [value], which must be a value inside one of the documents: the very object, not one
-     * equal to it
-     */
-    // schema todo remove once tooling navigates by schema instead of by value: this searches the documents
-    fun schemaOf(value: KsonValue): JsonSchema {
-        val metaSchemaLast = documents.indices.drop(1) + 0
-        val place = metaSchemaLast.firstNotNullOfOrNull { document ->
-            pathTo(value, documents[document].value)?.let { SchemaPlace(document, it) }
-        }
-        return schemaAt(requireNotNull(place) { "The value is in none of the documents" })
-    }
 
     /** The retrieval URIs of referenced documents that were not supplied */
     val missingDocumentUris: List<UriReference>
@@ -289,18 +276,6 @@ class IndexedSchemaDocuments(
 
 /** The index of [IndexedSchemaDocuments.root] among the documents, which the meta-schema precedes */
 private const val ROOT_DOCUMENT = 1
-
-/** The JSON Pointer tokens from [from] to [target] inside it, or null when [target] is not inside [from] */
-private fun pathTo(target: KsonValue, from: KsonValue): List<String>? = when {
-    from === target -> emptyList()
-    from is KsonObject -> from.propertyLookup.firstNotNullOfOrNull { (key, value) ->
-        pathTo(target, value)?.let { listOf(key) + it }
-    }
-    from is KsonList -> from.elements.withIndex().firstNotNullOfOrNull { (index, element) ->
-        pathTo(target, element)?.let { listOf(index.toString()) + it }
-    }
-    else -> null
-}
 
 /** The base URI this document's root `$id` resolves against: its retrieval URI without a fragment, or else empty */
 private val SchemaDocument.initialBaseUri: UriReference

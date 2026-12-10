@@ -1088,10 +1088,10 @@ class SchemaNavigationTest {
             ((it.resolvedValue as? InternalKsonObject)?.propertyLookup?.get("\$id") as? InternalKsonString)?.value == "sub/"
         }
 
-        assertEquals(listOf("http://x/root/", "http://x/root/"), visitsToN.map { it.resolvedValueBaseUri.toString() })
+        assertEquals(listOf("http://x/root/sub/", "http://x/root/sub/"), visitsToN.map { it.schema.baseUri.toString() })
     }
 
-    /** `x`'s ref resolves against the root's `$id` to sub/other.json, so it names `other`, read under sub/root.json. */
+    /** `x`'s ref and `other`'s `$id` both resolve against the root's `$id`, to sub/other.json: `other`'s base URI. */
     @Test
     fun testRefUnderARelativeRootIdResolvesUnderItOnce() {
         val schema = $$"""
@@ -1110,6 +1110,44 @@ class SchemaNavigationTest {
         val other = navigateSchemaFull(schema, listOf("x")).single()
 
         assertEquals("string", ((other.resolvedValue as InternalKsonObject).propertyLookup["type"] as? InternalKsonString)?.value)
-        assertEquals("sub/root.json", other.resolvedValueBaseUri.toString())
+        assertEquals("sub/other.json", other.schema.baseUri.toString())
+    }
+
+    /**
+     * Navigation reads the keywords beside `p`'s `$ref`, which can't be followed, but validation ignores them, so the
+     * `$id` of `q` under them sets no base URI: `r` names the root's `d`, not the `d` in `q`.
+     */
+    @Test
+    fun testAnIdUnderTheKeywordsBesideAnUnresolvedRefSetsNoBaseUri() {
+        val schema = $$"""
+            properties:
+              p:
+                '$ref': '#/definitions/missing'
+                properties:
+                  q:
+                    '$id': 'http://q.test/q.json'
+                    properties:
+                      r:
+                        '$ref': '#/definitions/d'
+                        .
+                      .
+                    definitions:
+                      d:
+                        title: 'd in q'
+                        .
+                      .
+                    .
+                  .
+                .
+              .
+            definitions:
+              d:
+                title: 'd in root'
+        """.trimIndent()
+
+        val titles = navigateSchema(schema, listOf("p", "q", "r"))
+            .map { ((it as InternalKsonObject).propertyLookup["title"] as? InternalKsonString)?.value }
+
+        assertEquals(listOf("d in root"), titles)
     }
 }

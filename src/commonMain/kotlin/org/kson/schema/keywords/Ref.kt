@@ -69,15 +69,20 @@ class Ref internal constructor(
 }
 
 /** Where a chain of `$ref`s ends */
-internal sealed interface RefChainEnd {
+sealed interface RefChainEnd {
     /** The last schema of the chain */
     val schema: JsonSchema
 
     /** The chain ends at [schema], which holds no `$ref` */
-    data class Resolved(override val schema: JsonSchema) : RefChainEnd
+    @ConsistentCopyVisibility
+    data class Resolved internal constructor(override val schema: JsonSchema) : RefChainEnd
 
     /** The chain ends at [schema], whose `$ref` can't be followed for the reason [unresolvedRef] gives */
-    data class Unresolved(override val schema: JsonSchema, val unresolvedRef: UnresolvedRef) : RefChainEnd
+    @ConsistentCopyVisibility
+    data class Unresolved internal constructor(
+        override val schema: JsonSchema,
+        internal val unresolvedRef: UnresolvedRef
+    ) : RefChainEnd
 }
 
 /**
@@ -85,7 +90,7 @@ internal sealed interface RefChainEnd {
  * keywords beside each `$ref`: Draft 7 applies only the `$ref` of a schema that has one.  The chain ends at a schema
  * without a `$ref`, or at one whose `$ref` names nothing or leads back to a schema in the chain.
  */
-internal fun followRefs(schema: JsonSchema): RefChainEnd {
+fun followRefs(schema: JsonSchema): RefChainEnd {
     val followed = mutableListOf<JsonSchema>()
     var current = schema
     while (true) {

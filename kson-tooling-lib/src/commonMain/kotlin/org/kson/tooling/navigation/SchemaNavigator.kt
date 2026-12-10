@@ -4,12 +4,20 @@ import org.kson.ast.AstNode
 import org.kson.ast.ObjectNode
 import org.kson.parser.Location
 import org.kson.schema.IndexedSchemaDocuments
-import org.kson.schema.ResolvedRef
+import org.kson.schema.JsonSchema
 import org.kson.schema.SchemaProgress
-import org.kson.schema.withIdOf
+import org.kson.schema.keywords.AllOf
+import org.kson.schema.keywords.AnyOf
+import org.kson.schema.keywords.BranchingApplicator
+import org.kson.schema.keywords.ChildApplicator
+import org.kson.schema.keywords.If
+import org.kson.schema.keywords.Keyword
+import org.kson.schema.keywords.OneOf
+import org.kson.schema.keywords.RefChainEnd
+import org.kson.schema.keywords.followRefs
+import org.kson.schema.keywords.keyword
 import org.kson.uri.UriReference
 import org.kson.value.KsonBoolean
-import org.kson.value.KsonList
 import org.kson.value.KsonObject
 import org.kson.value.KsonValue
 import org.kson.value.navigation.json_pointer.JsonPointer
@@ -19,31 +27,42 @@ import org.kson.walker.TreePointer
 import org.kson.walker.nodesAlong
 
 /**
- * A schema node found by navigation, with the branches taken to reach it.  [endsAtUnresolvedRef] as in
- * [ResolvedRef.endsAtUnresolvedRef].
+ * A [schema] found by navigation, with the branches taken to reach it.  [schema] holds no `$ref` that can be
+ * followed: navigation follows those.
+ *
+ * @param endsAtUnresolvedRef true when [schema] holds a `$ref` that names nothing or leads back to a schema in
+ *   its chain of `$ref`s
  */
 internal data class NavigatedSchema(
-    val resolvedValue: KsonValue,
-    val resolvedValueBaseUri: UriReference,
+    val schema: JsonSchema,
     val branchTrail: List<BranchStep> = emptyList(),
     val endsAtUnresolvedRef: Boolean = false
 ) {
-    constructor(resolved: ResolvedRef, branchTrail: List<BranchStep>) :
-        this(resolved.resolvedValue, resolved.resolvedValueBaseUri, branchTrail, resolved.endsAtUnresolvedRef)
+    constructor(chainEnd: RefChainEnd, branchTrail: List<BranchStep>) :
+        this(chainEnd.schema, branchTrail, chainEnd is RefChainEnd.Unresolved)
+
+    val resolvedValue: KsonValue get() = schema.source
+
+    /**
+     * The keywords to navigate by: [schema]'s own, or, when [endsAtUnresolvedRef], the keywords beside its `$ref`,
+     * which validation never applies
+     */
+    val keywords: List<Keyword> get() = if (endsAtUnresolvedRef) schema.keywordsBesideRef else schema.keywords
 }
 
 /** Navigation took [branch] of [choice]. */
 internal data class BranchStep(val choice: Choice, val branch: Branch)
 
 /**
- * A `oneOf`, `anyOf` or `if` that navigation met [depth] pointer tokens down, read under [baseUri]: [node] is the
- * `oneOf`/`anyOf` list or the `if` condition.  [openBranches] are the branches the document hasn't ruled out.
+ * A `oneOf`, `anyOf` or `if` that navigation met [depth] pointer tokens down, read under [baseUri].  [schemas] are
+ * the values of the `oneOf` or `anyOf` branches, or of the `if` condition alone.  [openBranches] are the branches
+ * the document hasn't ruled out.
  *
  * Equal choices are one choice, as a value takes the same branch of each: equal `if` conditions in two `allOf`
  * members decide alike.
  */
 internal data class Choice(
-    val node: KsonValue,
+    val schemas: List<KsonValue>,
     val baseUri: UriReference,
     val depth: Int,
     val openBranches: List<Branch>
@@ -78,7 +97,7 @@ internal val KsonValue.isFalseSchema: Boolean
  * With [carryDeadEnds], navigation carries a dead end to the result as itself: a `false` schema, which allows nothing
  * below it, or a schema [ending at an unresolved `$ref`][NavigatedSchema.endsAtUnresolvedRef], whose keywords it
  * leaves unread.  Without it, nothing is found below a `false` schema, and the keywords beside an unresolved `$ref`
- * are read, as hover and completions expect.
+ * are read.
  *
  * With [narrow], branches the document contradicts are dropped: a `oneOf` or `anyOf` branch it doesn't fit, and
  * the `then` or `else` its `if` rules out.  Without it, every branch is kept, as for an empty document.
@@ -94,14 +113,12 @@ internal class SchemaNavigator(
      * Navigate schema by document path tokens.
      *
      * This function translates document paths to schema paths by inserting schema-specific wrappers:
-     * - For object properties: navigates through "properties" wrapper
-     * - For array indices: navigates to the item schema validation applies at that index (see [itemSchema])
-     * - Falls back to "additionalProperties" or "patternProperties" when specific property not found
+     * - For object properties: navigates to the schemas `properties`, `patternProperties` and
+     *   `additionalProperties` apply to that property
+     * - For array indices: navigates to the item schema validation applies at that index
      * - Resolves `$ref` references to their target schemas
      * - Handles combinators (allOf, anyOf, oneOf) and conditionals (if/then/else), flattening
-     *   them at every level so callers receive fully decomposed branches
-     *
-     * Base URI tracking is handled internally to ensure correct `$ref` resolution.
+     *   them at every level into fully decomposed branches
      *
      * Returns a list because a single document path can match multiple schema locations:
      * - Property defined in multiple combinator branches
@@ -117,9 +134,8 @@ internal class SchemaNavigator(
      * ```
      *
      * Narrowing treats the document as authoritative: a branch is dropped where the document
-     * contradicts it at that level.  A caller editing a value in place (e.g. completion) passes the
-     * span of that half-authored value as [incompleteRegion]; validation errors located inside it are
-     * forgiven, so an incomplete value never disqualifies a branch.
+     * contradicts it at that level.  Validation errors inside [incompleteRegion], the span of a
+     * half-authored value, are forgiven, so an incomplete value never disqualifies a branch.
      *
      * The document is walked on its AST, the tree [documentPointer] was built on (see [TreePointer]).
      * A token reads the same for a list index and a property named by a number, so the node it is
@@ -134,10 +150,7 @@ internal class SchemaNavigator(
         documentPointer: TreePointer<AstNode>,
         documentAst: AstNode? = null
     ): List<NavigatedSchema> {
-        val rootRef = NavigatedSchema(
-            indexedDocuments.resolveRefIfPresent(indexedDocuments.root.value, indexedDocuments.rootBaseUri),
-            emptyList()
-        )
+        val rootRef = NavigatedSchema(followRefs(indexedDocuments.rootSchema), emptyList())
 
         // the bare tokens step the schema by name; the document is walked along the tagged pointer
         val tokens = documentPointer.pointer.tokens
@@ -166,78 +179,15 @@ internal class SchemaNavigator(
         if (container is ObjectNode) null else JsonPointer.arrayIndex(token)
 
     /**
-     * Structural step by one pointer token.  Looks at properties / patternProperties /
-     * additionalProperties (for names) or at the item schema validation applies at the list
-     * index [arrayIndex] (see [itemSchema]).  No combinator / conditional logic — [flatten]
-     * handles branching.
-     *
-     * Applies `$id` on [ref] to the base URI before property lookup, and resolves `$ref`
-     * on the stepped-into schema.
+     * Structural step by one pointer token: the schemas [ref]'s keywords apply to the property [token], or to the
+     * item at [arrayIndex] when the token is a list index.  No combinator / conditional logic — [flatten] handles
+     * branching.  A `$ref` on a schema stepped into is followed.
      */
     private fun stepInto(ref: NavigatedSchema, token: String, arrayIndex: Int?): List<NavigatedSchema> {
         if (carryDeadEnds && (ref.resolvedValue.isFalseSchema || ref.endsAtUnresolvedRef)) return listOf(ref)
-        val schemaObj = ref.resolvedValue as? KsonObject ?: return emptyList()
-        val updatedBaseUri = ref.resolvedValueBaseUri.withIdOf(schemaObj)
-
-        val stepped = mutableListOf<KsonValue>()
-
-        if (arrayIndex != null) {
-            itemSchema(schemaObj, arrayIndex)?.let {
-                stepped.add(it)
-            }
-        } else {
-            val properties = schemaObj.propertyLookup["properties"] as? KsonObject
-            properties?.propertyMap?.get(token)?.let {
-                stepped.add(it.propValue)
-            }
-
-            val patternProperties = schemaObj.propertyLookup["patternProperties"] as? KsonObject
-            addPatternPropertyMatches(patternProperties, token, stepped)
-
-            if (stepped.isEmpty()) {
-                schemaObj.propertyLookup["additionalProperties"]?.let {
-                    stepped.add(it)
-                }
-            }
-        }
-
-        return stepped.map {
-            NavigatedSchema(indexedDocuments.resolveRefIfPresent(it, updatedBaseUri), ref.branchTrail)
-        }
-    }
-
-    /**
-     * The schema validation applies to the item at [index] of an array [arraySchema] describes: the tuple's own
-     * schema for an index the tuple covers, `additionalItems` past it, or a single `items` schema at any index.  Null
-     * when none applies, as without `items`.
-     *
-     * Validation applies the same rule in core's `PrefixItems` and `Items`.
-     */
-    private fun itemSchema(arraySchema: KsonObject, index: Int): KsonValue? {
-        val items = arraySchema.propertyLookup["items"]
-        val tuple = items as? KsonList ?: return items
-        return tuple.elements.getOrNull(index) ?: arraySchema.propertyLookup["additionalItems"]
-    }
-
-    /**
-     * Adds each [patternProperties] entry whose regex matches [token] to [stepped].
-     * Invalid regex patterns are skipped — Throwable also catches JavaScript SyntaxError
-     * and other platform-specific errors.
-     */
-    private fun addPatternPropertyMatches(
-        patternProperties: KsonObject?,
-        token: String,
-        stepped: MutableList<KsonValue>
-    ) {
-        patternProperties?.propertyMap?.forEach { (pattern, property) ->
-            try {
-                if (Regex(pattern).containsMatchIn(token)) {
-                    stepped.add(property.propValue)
-                }
-            } catch (_: Throwable) {
-                // Invalid regex pattern, skip it
-            }
-        }
+        return ref.keywords.filterIsInstance<ChildApplicator>()
+            .flatMap { if (arrayIndex != null) it.forItem(arrayIndex) else it.forProperty(token) }
+            .map { NavigatedSchema(followRefs(it), ref.branchTrail) }
     }
 
     /**
@@ -257,8 +207,7 @@ internal class SchemaNavigator(
      *     emits both branches.
      *
      * Recurses into each branch so nested combinators/conditionals are fully flattened,
-     * each narrowed against the same [docVal].  Like [stepInto], it reads [ref]'s keywords under the
-     * base URI [ref]'s own `$id` gives (see [withIdOf]).
+     * each narrowed against the same [docVal].
      *
      * The parent [ref] is preserved at the head of the result so its title, description,
      * and constraints remain available.
@@ -267,41 +216,40 @@ internal class SchemaNavigator(
         ref: NavigatedSchema,
         docVal: KsonValue?,
         depth: Int,
-        inProgress: MutableList<KsonValue> = mutableListOf()
+        inProgress: MutableList<JsonSchema> = mutableListOf()
     ): List<NavigatedSchema> {
         if (carryDeadEnds && ref.endsAtUnresolvedRef) return listOf(ref)
-        val schemaObj = ref.resolvedValue as? KsonObject ?: return listOf(ref)
+        val schema = ref.schema
+        if (schema.source !is KsonObject) return listOf(ref)
 
-        // A combinator branch can `$ref` back to a node already being flattened on this path, and
-        // expanding it consumes no pointer token, so stop at a node we're already inside.  The
-        // node alone identifies it, as its base URI follows from where it sits in its document.
-        if (inProgress.any { it === schemaObj }) {
+        // A combinator branch can `$ref` back to a schema already being flattened on this path, and
+        // expanding it consumes no pointer token, so stop at a schema we're already inside.
+        if (inProgress.any { it === schema }) {
             return listOf(ref)
         }
-        inProgress.add(schemaObj)
+        inProgress.add(schema)
 
-        val baseUri = ref.resolvedValueBaseUri.withIdOf(schemaObj)
         val results = mutableListOf<NavigatedSchema>()
         var addedBranches = false
 
-        fun addBranch(resolved: ResolvedRef, step: BranchStep?) {
-            val branchRef = NavigatedSchema(resolved, ref.branchTrail + listOfNotNull(step))
+        fun addBranch(branch: JsonSchema, step: BranchStep?) {
+            val branchRef = NavigatedSchema(followRefs(branch), ref.branchTrail + listOfNotNull(step))
             results.addAll(flatten(branchRef, docVal, depth, inProgress))
             addedBranches = true
         }
 
-        for (alternatives in listOf("oneOf", "anyOf").mapNotNull { schemaObj.propertyLookup[it] as? KsonList }) {
-            narrowedBranches(alternatives, baseUri, docVal, depth).forEach { (branch, step) -> addBranch(branch, step) }
+        val keywords = ref.keywords
+        for (union in listOfNotNull<BranchingApplicator>(keywords.keyword<OneOf>(), keywords.keyword<AnyOf>())) {
+            narrowedBranches(union, schema.baseUri, docVal, depth).forEach { (branch, step) -> addBranch(branch, step) }
             // narrowing still happened even if every branch was dropped
-            if (alternatives.elements.isNotEmpty()) addedBranches = true
+            if (union.branches.isNotEmpty()) addedBranches = true
         }
 
-        (schemaObj.propertyLookup["allOf"] as? KsonList)?.elements?.forEach { branch ->
-            addBranch(indexedDocuments.resolveRefIfPresent(branch, baseUri), step = null)
-        }
+        keywords.keyword<AllOf>()?.members?.forEach { addBranch(it, step = null) }
 
-        conditionalBranches(schemaObj, baseUri, docVal, depth).forEach { (branch, step) ->
-            addBranch(indexedDocuments.resolveRefIfPresent(branch, baseUri), step)
+        keywords.keyword<If>()?.let { conditional ->
+            conditionalBranches(conditional, schema.baseUri, docVal, depth)
+                .forEach { (branch, step) -> addBranch(branch, step) }
         }
 
         if (addedBranches) {
@@ -315,69 +263,61 @@ internal class SchemaNavigator(
     }
 
     /**
-     * The branches of [alternatives], a `oneOf` or `anyOf` list, each with the step taking it, narrowed against the
-     * document at this level: a branch is dropped when it contradicts [docVal] (e.g. a discriminating sibling
-     * property).
+     * The branches of [union], a `oneOf` or `anyOf`, each with the step taking it, narrowed against the document at
+     * this level: a branch is dropped when it contradicts [docVal] (e.g. a discriminating sibling property).
      */
     private fun narrowedBranches(
-        alternatives: KsonList,
+        union: BranchingApplicator,
         baseUri: UriReference,
         docVal: KsonValue?,
         depth: Int
-    ): List<Pair<ResolvedRef, BranchStep>> {
-        val branches = alternatives.elements.map { indexedDocuments.resolveRefIfPresent(it, baseUri) }
-        val openBranches = branches.indices
-            .filter { docVal == null || isCompatibleWithDocument(branches[it], docVal) }
+    ): List<Pair<JsonSchema, BranchStep>> {
+        val openBranches = union.branches.indices
+            .filter { docVal == null || isCompatibleWithDocument(union.branches[it], docVal) }
             .map { Branch.Index(it) }
-        val choice = Choice(alternatives, baseUri, depth, openBranches)
-        return openBranches.map { branches[it.index] to BranchStep(choice, it) }
+        val choice = Choice(union.branches.map { it.source }, baseUri, depth, openBranches)
+        return openBranches.map { union.branches[it.index] to BranchStep(choice, it) }
     }
 
     /**
-     * The `then`/`else` branches an `if` conditional contributes, per [evaluateIf] against [docVal]:
+     * The `then`/`else` branches [conditional] contributes, per [evaluateIf] against [docVal]:
      * a matching `if` yields `then`; a failed `if` yields `else`; an undecidable `if` yields both.
-     * Empty when there is no `if`.  Ordering (`then` before `else`) matches the flattened result order.
+     * Ordering (`then` before `else`) matches the flattened result order.
      *
      * Each step lists the outcomes left open, even one whose keyword the schema leaves out: the document
      * may still take it, and it constrains nothing.
      */
     private fun conditionalBranches(
-        schemaObj: KsonObject,
+        conditional: If,
         baseUri: UriReference,
         docVal: KsonValue?,
         depth: Int
-    ): List<Pair<KsonValue, BranchStep>> {
-        val ifCondition = schemaObj.propertyLookup["if"] ?: return emptyList()
-        val openBranches = when (evaluateIf(ifCondition, docVal)) {
+    ): List<Pair<JsonSchema, BranchStep>> {
+        val openBranches = when (evaluateIf(conditional.condition, docVal)) {
             IfState.MATCH -> listOf(Branch.Then)
             IfState.NO_MATCH -> listOf(Branch.Else)
             IfState.UNDETERMINED -> listOf(Branch.Then, Branch.Else)
         }
-        val choice = Choice(ifCondition, baseUri, depth, openBranches)
-        val thenBranch = schemaObj.propertyLookup["then"]?.takeIf { Branch.Then in openBranches }
+        val choice = Choice(listOf(conditional.condition.source), baseUri, depth, openBranches)
+        val thenBranch = conditional.then?.takeIf { Branch.Then in openBranches }
             ?.let { it to BranchStep(choice, Branch.Then) }
-        val elseBranch = schemaObj.propertyLookup["else"]?.takeIf { Branch.Else in openBranches }
+        val elseBranch = conditional.`else`?.takeIf { Branch.Else in openBranches }
             ?.let { it to BranchStep(choice, Branch.Else) }
         return listOfNotNull(thenBranch, elseBranch)
     }
 
     /**
-     * Whether [docVal] does not contradict [ref]'s schema: it either satisfies the schema already or
-     * could be made to satisfy it through additive edits, such as adding a missing required property
+     * Whether [docVal] does not contradict [branch], with its `$ref` followed: it either satisfies the schema
+     * already or could be made to satisfy it through additive edits, such as adding a missing required property
      * or finishing the value still being typed.
      */
-    private fun isCompatibleWithDocument(
-        ref: ResolvedRef,
-        docVal: KsonValue
-    ): Boolean {
-        val progress = SchemaProgress(indexedDocuments.schemaOf(ref.resolvedValue))
-        return !progress.rejects(docVal, forgiving = incompleteRegion)
-    }
+    private fun isCompatibleWithDocument(branch: JsonSchema, docVal: KsonValue): Boolean =
+        !SchemaProgress(followRefs(branch).schema).rejects(docVal, forgiving = incompleteRegion)
 
-    /** Classify [ifCondition] against [docVal] into an [IfState]. */
-    private fun evaluateIf(ifCondition: KsonValue, docVal: KsonValue?): IfState {
+    /** Classify [condition] against [docVal] into an [IfState]. */
+    private fun evaluateIf(condition: JsonSchema, docVal: KsonValue?): IfState {
         if (docVal == null) return IfState.UNDETERMINED
-        val progress = SchemaProgress(indexedDocuments.schemaOf(ifCondition))
+        val progress = SchemaProgress(condition)
         if (progress.accepts(docVal)) return IfState.MATCH
         return if (progress.rejects(docVal, forgiving = incompleteRegion)) {
             IfState.NO_MATCH
