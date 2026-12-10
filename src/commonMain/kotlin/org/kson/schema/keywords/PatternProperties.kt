@@ -18,7 +18,7 @@ internal class PatternProperties(val byPattern: List<Pair<Regex, JsonSchema>>) :
         val node = ksonValue.asObjectInstance() ?: return
         node.propertyLookup.forEach { (propertyName, propertyValue) ->
             byPattern.forEach { (regex, schema) ->
-                if (regex.containsMatchIn(propertyName) && !schema.isNoSchema) {
+                if (regex.containsMatchIn(propertyName)) {
                     schema.validate(propertyValue, messageSink, sourceContext)
                 }
             }

@@ -31,7 +31,6 @@ internal class AdditionalProperties(
 
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
         val node = ksonValue.asObjectInstance() ?: return
-        if (schema.isNoSchema) return
         val additionalProperties = node.propertyMap.filter { isAdditional(it.key) }.values
         if (schema is JsonBooleanSchema) {
             if (schema.valid) return

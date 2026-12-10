@@ -1,11 +1,13 @@
 package org.kson.schema.keywords
 
 import org.kson.KsonCore
+import org.kson.parser.MessageSink
 import org.kson.parser.messages.MessageType
 import org.kson.schema.IndexedSchemaDocuments
 import org.kson.schema.JsonSchema
 import org.kson.schema.SchemaDocument
 import org.kson.schema.UnresolvedRef
+import org.kson.validation.SourceContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -55,6 +57,23 @@ class RefTest {
         val end = assertIs<RefChainEnd.Unresolved>(followRefs(indexedDocuments.rootSchema))
         assertSame(indexedDocuments.definition("a"), end.schema)
         assertEquals("#/nope", assertIs<UnresolvedRef.MissingTarget>(end.unresolvedRef).ref.value)
+    }
+
+    @Test
+    fun aRefWhoseChainEndsAtAValueThatIsNoSchemaReportsWhatIsWrongWithIt() {
+        val indexedDocuments = indexed(
+            $$"""
+                '$ref': '#/definitions/a'
+                definitions: { a: { '$ref': '#/definitions/b' }, b: 42 }
+            """.trimIndent()
+        )
+        val instance = assertNotNull(KsonCore.parseToAst("1").ksonValue)
+        val messageSink = MessageSink()
+        indexedDocuments.rootSchema.validate(instance, messageSink, SourceContext())
+
+        val messages = messageSink.loggedMessages()
+        assertEquals(listOf(MessageType.SCHEMA_OBJECT_OR_BOOLEAN), messages.map { it.message.type })
+        assertEquals(indexedDocuments.definition("b").source.location, messages.single().location)
     }
 
     @Test

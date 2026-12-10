@@ -10,7 +10,7 @@ class AllOf internal constructor(val members: List<JsonSchema>) : Applicator {
 
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
         // log any and all error we see from this collection of schemas we must satisfy.
-        members.filterNot { it.isNoSchema }.forEach {
+        members.forEach {
             it.validate(ksonValue, messageSink, sourceContext)
         }
     }

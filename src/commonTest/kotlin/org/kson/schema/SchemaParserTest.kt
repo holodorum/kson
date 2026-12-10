@@ -11,10 +11,12 @@ import org.kson.schema.keywords.toDisplayString
 import org.kson.parser.Coordinates
 import org.kson.parser.Location
 import org.kson.parser.LoggedMessage
+import org.kson.parser.MessageSink
 import org.kson.parser.messages.MessageType
 import kotlin.test.*
 import org.kson.CoreCompileConfig
 import org.kson.KsonCore
+import org.kson.validation.SourceContext
 
 class SchemaParserTest : JsonSchemaTest {
 
@@ -859,13 +861,52 @@ class SchemaParserTest : JsonSchemaTest {
         )
         for (keyword in keywords) {
             for (subschema in listOf("42", unresolved)) {
-                val source = keyword.replace("SUB", subschema).replace("\\n", "\n")
+                val source = keyword.replace("SUB", subschema)
                 val parsed = KsonCore.parseSchema(source)
                 assertEquals(1, parsed.messages.size, source)
                 val schema = assertNotNull(parsed.jsonSchema, source)
-                for (document in listOf("{a: 1}", "[1, 2]", "1")) {
+                for (document in listOf("{a: 1}", "[1, 2]", "[]", "1")) {
                     assertEquals(emptyList(), validationMessages(schema, document), "$source on $document")
                 }
+            }
+        }
+    }
+
+    @Test
+    fun testValidatingByWhatIsNoSchemaReportsNothing() {
+        val indexedDocuments = IndexedSchemaDocuments(SchemaDocument(assertNotNull(KsonCore.parseToAst($$"""
+            definitions: { malformed: 42, unresolved: { '$ref': '#/nope' } }
+        """.trimIndent()).ksonValue)))
+        val instance = assertNotNull(KsonCore.parseToAst("1").ksonValue)
+
+        val errorTypes = mapOf(
+            "malformed" to MessageType.SCHEMA_OBJECT_OR_BOOLEAN,
+            "unresolved" to MessageType.SCHEMA_REF_RESOLUTION_FAILED
+        )
+        for ((name, errorType) in errorTypes) {
+            val schema = indexedDocuments.schemaAt(indexedDocuments.rootPlace.below(listOf("definitions", name)))
+            assertTrue(schema.isNoSchema, name)
+            assertEquals(listOf(errorType), schema.errors.map { it.message.type }, name)
+            val messageSink = MessageSink()
+            schema.validate(instance, messageSink, SourceContext())
+            assertEquals(emptyList(), messageSink.loggedMessages(), name)
+        }
+    }
+
+    @Test
+    fun testASubschemaWhoseRefLeadsToWhatIsNoSchemaIsNotLeftOut() {
+        // `b` is no schema, so `contains` and `if` leave it out, but not a `$ref` to it: validating by that reports
+        // what is wrong with `b`, so no instance is valid by it
+        val refToB = $$"{ '$ref': '#/definitions/b' }"
+        val failures = mapOf(
+            "contains: SUB" to MessageType.SCHEMA_CONTAINS_VALIDATION_FAILED,
+            "if: SUB\nthen: true\nelse: false" to MessageType.SCHEMA_FALSE_SCHEMA_ERROR
+        )
+        for ((keyword, failure) in failures) {
+            for ((subschema, expected) in mapOf("42" to emptyList(), refToB to listOf(failure))) {
+                val source = keyword.replace("SUB", subschema) + "\ndefinitions: { b: 42 }"
+                val schema = assertNotNull(KsonCore.parseSchema(source).jsonSchema, source)
+                assertEquals(expected, validationMessages(schema, "[1]").map { it.message.type }, source)
             }
         }
     }
@@ -946,6 +987,24 @@ class SchemaParserTest : JsonSchemaTest {
             listOf(MessageType.SCHEMA_VALUE_TYPE_MISMATCH),
             validationMessages(schema, "1").map { it.message.type }
         )
+    }
+
+    @Test
+    fun testAUnionWhoseBranchesAreAllNoSchemaRejectsEveryInstance() {
+        val failures = mapOf(
+            "anyOf" to MessageType.SCHEMA_ANY_OF_VALIDATION_FAILED,
+            "oneOf" to MessageType.SCHEMA_ONE_OF_VALIDATION_FAILED
+        )
+        for ((keyword, failure) in failures) {
+            val schema = assertNotNull(KsonCore.parseSchema($$"$$keyword: [42, { '$ref': '#/nope' }]").jsonSchema)
+            for (document in listOf("{a: 1}", "[1, 2]", "1")) {
+                assertEquals(
+                    listOf(failure, MessageType.SCHEMA_SUB_SCHEMA_ERRORS),
+                    validationMessages(schema, document).map { it.message.type },
+                    "$keyword on $document"
+                )
+            }
+        }
     }
 
     @Test

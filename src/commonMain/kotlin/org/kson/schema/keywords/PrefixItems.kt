@@ -17,7 +17,7 @@ internal class PrefixItems(val schemas: List<JsonSchema>) : ChildApplicator {
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
         val node = ksonValue as? KsonList ?: return
         schemas.zip(node.elements).forEach { (schema, item) ->
-            if (!schema.isNoSchema) schema.validate(item, messageSink, sourceContext)
+            schema.validate(item, messageSink, sourceContext)
         }
     }
 }

@@ -54,13 +54,14 @@ class Ref internal constructor(
     internal fun refShortName(): String? = (chainEnd() as? JsonObjectSchema)?.title ?: pointerTail(reference.value)
 
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
-        val chain = chain
-        if (chain == null) {
-            SchemaParser.reportUnresolvedRef(checkNotNull(unresolvedRef), messageSink)
-            return
-        }
+        // a `$ref` that names nothing makes its schema no schema, and validating by that reports nothing
+        val chain = chain ?: return
         if (chain is RefChainEnd.Unresolved) {
             SchemaParser.reportUnresolvedRef(chain.unresolvedRef, messageSink)
+            return
+        }
+        if (chain.schema.isNoSchema) {
+            chain.schema.errors.forEach { messageSink.error(it.location, it.message) }
             return
         }
         chain.schema.validate(ksonValue, messageSink, sourceContext)

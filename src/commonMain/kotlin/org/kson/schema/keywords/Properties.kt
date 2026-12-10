@@ -17,7 +17,7 @@ internal class Properties(val byName: Map<KsonString, JsonSchema>) : ChildApplic
         val node = ksonValue.asObjectInstance() ?: return
         val objectProperties = node.propertyLookup
         byName.forEach { (key, schema) ->
-            objectProperties[key.value]?.takeUnless { schema.isNoSchema }?.let { objectProperty ->
+            objectProperties[key.value]?.let { objectProperty ->
                 schema.validateProperty(objectProperty, messageSink, sourceContext, key.value)
             }
         }

@@ -17,7 +17,7 @@ internal class DependentSchemas(val byProperty: Map<String, JsonSchema>) : Appli
         val node = ksonValue.asObjectInstance() ?: return
         val properties = node.propertyMap
         byProperty.forEach { (name, dependency) ->
-            val requiredBy = properties[name]?.takeUnless { dependency.isNoSchema } ?: return@forEach
+            val requiredBy = properties[name] ?: return@forEach
             val dependencyErrorsMessageSink = MessageSink()
             dependency.validate(node, dependencyErrorsMessageSink, sourceContext)
             dependencyErrorsMessageSink.loggedMessages().forEach { message ->

@@ -17,14 +17,13 @@ class SchemaProgress(private val schema: JsonSchema) {
      * neither.
      */
     fun accepts(value: KsonValue): Boolean =
-        !schema.isNoSchema && schema.isValid(value, MessageSink(), SourceContext(mode = ValidationMode.FULL))
+        schema.takeUnlessNoSchema()?.isValid(value, MessageSink(), SourceContext(mode = ValidationMode.FULL)) == true
 
     /**
      * Whether what [value] has so far fails the schema.  A missing required property doesn't, and neither does
      * a problem inside [forgiving].
      */
     fun rejects(value: KsonValue, forgiving: Location? = null): Boolean {
-        if (schema.isNoSchema) return false
         val sink = MessageSink()
         schema.validate(value, sink, SourceContext(mode = ValidationMode.PARTIAL))
         return sink.loggedMessages().any { logged -> forgiving == null || logged.location !in forgiving }

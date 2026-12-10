@@ -13,7 +13,6 @@ internal class PropertyNames(override val schema: JsonSchema) : ChildApplicator,
 
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
         val node = ksonValue.asObjectInstance() ?: return
-        if (schema.isNoSchema) return
         node.propertyMap.forEach { (_, property) ->
             schema.validate(property.propName, messageSink, sourceContext)
         }

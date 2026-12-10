@@ -5,6 +5,7 @@ import org.kson.value.KsonList
 import org.kson.parser.MessageSink
 import org.kson.parser.messages.MessageType
 import org.kson.schema.JsonSchema
+import org.kson.schema.takeUnlessNoSchema
 import org.kson.validation.SourceContext
 import org.kson.validation.ValidationMode
 
@@ -17,7 +18,8 @@ internal class Contains(override val schema: JsonSchema) : ChildApplicator, Sing
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
         val node = ksonValue as? KsonList ?: return
         // a half-typed array may not contain the required element yet — incompleteness, not a contradiction
-        if (sourceContext.mode == ValidationMode.PARTIAL || schema.isNoSchema) return
+        if (sourceContext.mode == ValidationMode.PARTIAL) return
+        val schema = schema.takeUnlessNoSchema() ?: return
         val foundMatchingElement = node.elements.any { element ->
             val containsMessageSink = MessageSink()
             schema.validate(element, containsMessageSink)

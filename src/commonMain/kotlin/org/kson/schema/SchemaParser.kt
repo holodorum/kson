@@ -15,7 +15,7 @@ internal object SchemaParser {
     fun parseSchemaRoot(indexedDocuments: IndexedSchemaDocuments, messageSink: MessageSink): JsonSchema? {
         val root = indexedDocuments.rootSchema
         root.errors.forEach { messageSink.error(it.location, it.message) }
-        return root.takeUnless { it.isNoSchema }
+        return root.takeUnlessNoSchema()
     }
 
     /**

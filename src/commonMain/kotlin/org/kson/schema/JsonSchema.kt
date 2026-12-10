@@ -41,9 +41,8 @@ sealed interface JsonSchema: Validator {
   val errors: List<LoggedMessage>
 
   /**
-   * True when this is no schema to validate by: its [source] is neither an object nor a boolean, or its `$ref`
-   * names nothing.  A keyword that applies such a schema constrains nothing by it.  Validating by it directly
-   * reports its [errors].
+   * True when [source] is neither an object nor a boolean, or when its `$ref` names nothing.  Validating by it
+   * reports nothing.
    */
   val isNoSchema: Boolean
 
@@ -90,6 +89,13 @@ internal fun JsonSchema.isValid(
   validate(ksonValue, messageSink, sourceContext)
   return messageSink.loggedMessages().size == numErrors
 }
+
+/**
+ * This schema, or null when it [is no schema][JsonSchema.isNoSchema]: validating by that reports nothing, which tells
+ * neither that an instance is valid by it nor that it is not.  Only this schema counts, not the end of its `$ref`
+ * chain: validating by a schema whose `$ref` leads to what is no schema reports what is wrong there.
+ */
+internal fun JsonSchema.takeUnlessNoSchema(): JsonSchema? = takeUnless { it.isNoSchema }
 
 /**
  * The main [JsonSchema] object representation
@@ -238,6 +244,7 @@ internal class JsonObjectSchema(
     sourceContext: SourceContext,
     propertyName: String?
   ) {
+    if (isNoSchema) return
     val type = keyword<Type>()
     if (type != null && !type.validate(ksonValue, messageSink, propertyName)) {
       // the wrong type: nothing else can meaningfully be checked
@@ -283,9 +290,7 @@ internal class MalformedSchema(
   override val keywords: List<Keyword> get() = emptyList()
 
   override fun descriptionWithDefault() = GENERIC_OBJECT_SCHEMA_DESCRIPTION
-  override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
-    errors.forEach { messageSink.error(it.location, it.message) }
-  }
+  override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) = Unit
 }
 
 /** The integer [ksonNumber] denotes, or `null`: JSON Schema counts a decimal like `1.0` as an integer. */

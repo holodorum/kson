@@ -5,6 +5,7 @@ import org.kson.parser.MessageSink
 import org.kson.parser.messages.MessageType
 import org.kson.schema.JsonSchema
 import org.kson.schema.isValid
+import org.kson.schema.takeUnlessNoSchema
 import org.kson.validation.SourceContext
 import org.kson.validation.ValidationMode
 
@@ -17,7 +18,8 @@ internal class Not(override val schema: JsonSchema) : SingleSchemaApplicator {
          * still diverge from it once finished, so we don't yet know the `not` is violated.  Rejecting
          * here would drop branches that are still viable, so we skip and let [ValidationMode.FULL] validation decide.
          */
-        if (sourceContext.mode == ValidationMode.PARTIAL || schema.isNoSchema) return
+        if (sourceContext.mode == ValidationMode.PARTIAL) return
+        val schema = schema.takeUnlessNoSchema() ?: return
         val notMessageSink = MessageSink()
         if (schema.isValid(ksonValue, notMessageSink)) {
             messageSink.error(ksonValue.location, MessageType.SCHEMA_NOT_VALIDATION_FAILED.create())

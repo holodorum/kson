@@ -25,7 +25,6 @@ internal class Items(
 
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
         val node = ksonValue as? KsonList ?: return
-        if (schema.isNoSchema) return
         val itemsAfterPrefix = node.elements.drop(prefixLength)
         if (prefixItems != null && schema is JsonBooleanSchema) {
             if (!schema.valid && itemsAfterPrefix.isNotEmpty()) {
