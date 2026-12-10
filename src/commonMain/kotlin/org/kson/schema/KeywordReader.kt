@@ -19,6 +19,13 @@ import org.kson.value.KsonValue
  */
 internal fun interface KeywordReader {
     fun read(reading: SchemaReading): List<Keyword>
+
+    /**
+     * The JSON Pointer tokens from a schema object to each subschema under this reader's keyword, where the schema
+     * object's [properties] apply.  A value there is a subschema even where [read] reads no keyword from it, as
+     * under a `then` without an `if`.  [read] can read a subschema only at one of these paths.
+     */
+    fun subschemaPaths(properties: Map<String, KsonValue>): List<List<String>> = emptyList()
 }
 
 /**
@@ -35,6 +42,9 @@ internal class SchemaReading(
     private val messageSink = MessageSink()
     private val keywordsRead = mutableListOf<Keyword>()
 
+    /** The paths the reader now reading has declared, which [subschema] holds it to */
+    private var declaredPaths: Lazy<Set<List<String>>> = lazyOf(emptySet())
+
     /** The keywords read so far, in the order they were read */
     val keywords: List<Keyword> get() = keywordsRead
 
@@ -50,7 +60,9 @@ internal class SchemaReading(
 
     /** The schema at [tokens] below the schema object.  Its errors become errors of this reading. */
     fun subschema(vararg tokens: String): JsonSchema {
-        val schema = indexedDocuments.schemaAt(place.below(tokens.toList()))
+        val path = tokens.toList()
+        check(path in declaredPaths.value) { "A reader read the subschema at $path without declaring its path" }
+        val schema = indexedDocuments.schemaAt(place.below(path))
         schema.errors.forEach { error(it.location, it.message) }
         return schema
     }
@@ -64,7 +76,10 @@ internal class SchemaReading(
 
     /** Reads with each of [readers] in turn and gives every keyword read */
     fun read(readers: List<KeywordReader>): List<Keyword> {
-        readers.forEach { keywordsRead.addAll(it.read(this)) }
+        readers.forEach { reader ->
+            declaredPaths = lazy { reader.subschemaPaths(properties).toSet() }
+            keywordsRead.addAll(reader.read(this))
+        }
         return keywords
     }
 }

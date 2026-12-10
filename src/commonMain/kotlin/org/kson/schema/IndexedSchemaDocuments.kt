@@ -247,11 +247,7 @@ class IndexedSchemaDocuments(
             val baseUri = baseUriOf(schema)
             if (keywords[$$"$id"] is KsonString) identifyById(schema, baseUri.withIdOf(value))
             (keywords[$$"$ref"] as? KsonString)?.let { follow(schema, baseUri.resolve(it.value)) }
-            for ((keyword, keywordValue) in keywords) {
-                for (tokens in subschemaTokensOf(keyword, keywordValue)) {
-                    register(schema.below(listOf(keyword) + tokens))
-                }
-            }
+            Draft7.subschemaPaths(value).forEach { register(schema.below(it)) }
         }
 
         private fun follow(schema: SchemaPlace, refUri: UriReference) {
@@ -300,25 +296,6 @@ private fun keywordsOf(schema: KsonValue): Map<String, KsonValue> {
     val keywords = (schema as? KsonObject)?.propertyLookup.orEmpty()
     val ref = keywords[$$"$ref"]
     return if (ref is KsonString) mapOf($$"$ref" to ref) else keywords
-}
-
-/**
- * Returns the JSON Pointer tokens from [keywordValue] to each subschema in it, if [keyword] is one of Draft 7's
- * subschema keywords.  The tokens are empty when [keywordValue] is itself the subschema.
- */
-private fun subschemaTokensOf(keyword: String, keywordValue: KsonValue): List<List<String>> {
-    val properties = (keywordValue as? KsonObject)?.propertyLookup.orEmpty()
-    val elements = (keywordValue as? KsonList)?.elements.orEmpty()
-    return when (keyword) {
-        "properties", "patternProperties", "definitions" -> properties.keys.map { listOf(it) }
-        // a dependency is either a schema or a list of required property names
-        "dependencies" -> properties.filterValues { it !is KsonList }.keys.map { listOf(it) }
-        "allOf", "anyOf", "oneOf" -> elements.indices.map { listOf(it.toString()) }
-        "items" -> if (keywordValue is KsonList) elements.indices.map { listOf(it.toString()) } else listOf(emptyList())
-        "additionalItems", "additionalProperties", "contains", "propertyNames", "not", "if", "then", "else" ->
-            listOf(emptyList())
-        else -> emptyList()
-    }
 }
 
 /**
