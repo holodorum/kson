@@ -38,8 +38,8 @@ internal object SchemaParser {
         val ref = unresolvedRef.ref
         val message = when (unresolvedRef) {
             is UnresolvedRef.MissingTarget -> when (val failure = unresolvedRef.failure) {
-                is RefResolution.NotFound -> SCHEMA_REF_RESOLUTION_FAILED.create(ref.value)
-                is RefResolution.MalformedPointer -> failure.message
+                is RefResolutionFailure.NotFound -> SCHEMA_REF_RESOLUTION_FAILED.create(ref.value)
+                is RefResolutionFailure.MalformedPointer -> failure.message
             }
             is UnresolvedRef.Cycle -> SCHEMA_REF_CYCLE.create(ref.value)
         }

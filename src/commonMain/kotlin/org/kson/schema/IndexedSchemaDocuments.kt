@@ -10,6 +10,7 @@ import org.kson.value.KsonList
 import org.kson.value.KsonObject
 import org.kson.value.KsonString
 import org.kson.value.KsonValue
+import org.kson.walker.TreePointer
 
 /** A schema document's root [value] and the URI it was retrieved from, which may differ from its `$id` */
 data class SchemaDocument(val value: KsonValue, val retrievalUri: UriReference? = null)
@@ -65,12 +66,6 @@ class IndexedSchemaDocuments(
     /** The schema read at each place so far.  Every read and write of this map locks on the map itself. */
     private val schemasRead = mutableMapOf<SchemaPlace, JsonSchema>()
 
-    /** The base URI [root]'s value is read under: its retrieval URI without a fragment, or else empty */
-    val rootBaseUri: UriReference = root.initialBaseUri
-
-    /** The base URI everything inside [root]'s value is read under */
-    val rootSubschemaBaseUri: UriReference = rootBaseUri.withIdOf(root.value)
-
     init {
         require(additionalDocuments.all { it.initialBaseUri.toString().isNotEmpty() }) {
             "Each additional schema document needs the URI it was retrieved from"
@@ -90,6 +85,15 @@ class IndexedSchemaDocuments(
     val rootSchema: JsonSchema get() = schemaAt(rootPlace)
 
     /**
+     * The schema read from the value [pointer] names in [root]'s value, or null when it names none.  A value that is
+     * not among the index's schemas, such as one under `const`, is read as a schema all the same.
+     */
+    fun schemaInRootAt(pointer: TreePointer<KsonValue>): JsonSchema? {
+        val place = rootPlace.below(pointer.pointer.tokens)
+        return valueAt(place)?.let { schemaAt(place) }
+    }
+
+    /**
      * The schema at [place], which must hold a value.  There is one schema per place: it is read when first asked
      * for, and every later call returns the same object.
      */
@@ -106,53 +110,12 @@ class IndexedSchemaDocuments(
             }
         }.distinct()
 
-    /**
-     * Resolves [ref] to the schema with that `$id` or retrieval URI, or else follows its JSON Pointer fragment within
-     * the schema the rest of its URI identifies.
-     *
-     * @param ref The reference string (e.g., "#foo", "#/definitions/address", "other.json#/definitions/address")
-     * @param currentBaseUri The current base URI context for resolving relative references
-     * @return The schema [ref] names with the base URI it is read under, or why [ref] names none
-     */
-    fun resolveRef(ref: String, currentBaseUri: UriReference): RefResolution {
-        val refUri = currentBaseUri.resolve(ref)
-        val target = placeNamedBy(refUri) ?: return whyNothingIsNamedBy(refUri)
-        return RefResolution.Found(ResolvedRef(checkNotNull(valueAt(target)), baseUriOf(target)))
-    }
-
     /** Why [uri] names no value, for a [uri] that [placeNamedBy] finds none for */
-    internal fun whyNothingIsNamedBy(uri: UriReference): RefResolution.Failure =
+    internal fun whyNothingIsNamedBy(uri: UriReference): RefResolutionFailure =
         when (val fragmentPointer = uri.fragmentPointer()) {
-            is FragmentPointer.Malformed -> RefResolution.MalformedPointer(fragmentPointer.message)
-            else -> RefResolution.NotFound
+            is FragmentPointer.Malformed -> RefResolutionFailure.MalformedPointer(fragmentPointer.message)
+            else -> RefResolutionFailure.NotFound
         }
-
-    /**
-     * Resolves the `$ref` in [value], if any, following a chain of `$ref`s to the schema it ultimately
-     * refers to.  A `$ref` that doesn't resolve or leads back into the chain ends it, and becomes the result's
-     * [unresolvedRef][ResolvedRef.unresolvedRef].
-     *
-     * @param value The schema value that might contain a `$ref`
-     * @param currentBaseUri The base URI [value] is read under
-     * @return The schema at the end of the chain, and the base URI it is read under
-     */
-    fun resolveRefIfPresent(value: KsonValue, currentBaseUri: UriReference): ResolvedRef {
-        val followed = mutableListOf<KsonValue>()
-        var current = ResolvedRef(value, currentBaseUri)
-        while (true) {
-            val ref = (current.resolvedValue as? KsonObject)?.propertyLookup?.get($$"$ref") as? KsonString
-                ?: return current
-            followed.add(current.resolvedValue)
-            val target = when (val resolution = resolveRef(ref.value, current.resolvedValueBaseUri)) {
-                is RefResolution.Found -> resolution.target
-                is RefResolution.Failure ->
-                    return current.copy(unresolvedRef = UnresolvedRef.MissingTarget(ref, resolution))
-            }
-            val leadsBack = followed.any { it === target.resolvedValue }
-            if (leadsBack) return current.copy(unresolvedRef = UnresolvedRef.Cycle(ref))
-            current = target
-        }
-    }
 
     /**
      * Returns the place of the schema [uri] identifies, or null if no document was retrieved from [uri] and no schema's
@@ -282,14 +245,6 @@ private val SchemaDocument.initialBaseUri: UriReference
     get() = retrievalUri?.withoutFragment() ?: UriReference.parse("")
 
 /**
- * The schema at the end of [path] with the base URI it is read under, or this schema when [path] is empty.  Each value
- * in [path] sits directly inside the one before it, the first directly inside this schema.
- */
-fun ResolvedRef.descend(path: List<KsonValue>): ResolvedRef = path.fold(this) { parent, value ->
-    ResolvedRef(value, parent.resolvedValueBaseUri.withIdOf(parent.resolvedValue))
-}
-
-/**
  * The base URI for [schema]'s keywords when [schema] is read under this URI: [schema]'s `$id` resolved against this
  * URI, or this URI when [schema] has no `$id` that applies by [draft]
  */
@@ -298,50 +253,25 @@ private fun UriReference.withIdOf(schema: KsonValue, draft: Draft): UriReference
     return resolve(id.value).withoutEmptyFragment()
 }
 
-/** The base URI for [schema]'s keywords when [schema] is read under this URI by Draft 7 */
-fun UriReference.withIdOf(schema: KsonValue): UriReference = withIdOf(schema, Draft7)
-
 /** This URI without its fragment when that is empty, as `other.json#` identifies the same schema as `other.json` */
 private fun UriReference.withoutEmptyFragment(): UriReference = if (fragment == "") withoutFragment() else this
 
-/**
- * A schema node resolved during navigation, carrying the context of how it was found.
- *
- * @param resolvedValue The schema value at this location
- * @param resolvedValueBaseUri The base URI [resolvedValue] is read under.  Its own `$id`, if it has one, is
- *   not applied yet: whatever reads its keywords applies it first, with [withIdOf].
- * @param unresolvedRef The `$ref` [resolvedValue] holds that couldn't be followed, if any
- */
-data class ResolvedRef(
-    val resolvedValue: KsonValue,
-    val resolvedValueBaseUri: UriReference,
-    val unresolvedRef: UnresolvedRef? = null
-) {
-    /** True when [resolvedValue] holds an [unresolvedRef] */
-    val endsAtUnresolvedRef: Boolean get() = unresolvedRef != null
-}
-
-/** The schema a `$ref` names, or why it names none */
-sealed interface RefResolution {
-    data class Found(val target: ResolvedRef) : RefResolution
-
-    /** Why a `$ref` names no schema */
-    sealed interface Failure : RefResolution
-
+/** Why a `$ref` names no schema */
+internal sealed interface RefResolutionFailure {
     /** No schema has the URI the `$ref` names */
-    data object NotFound : Failure
+    data object NotFound : RefResolutionFailure
 
     /** The `$ref`'s fragment is a malformed JSON Pointer, as [message] explains */
-    data class MalformedPointer(val message: Message) : Failure
+    data class MalformedPointer(val message: Message) : RefResolutionFailure
 }
 
 /** A `$ref` that couldn't be followed to a schema, and why */
-sealed interface UnresolvedRef {
+internal sealed interface UnresolvedRef {
     /** The `$ref`'s value */
     val ref: KsonString
 
     /** [ref] names no schema, for the reason [failure] gives */
-    data class MissingTarget(override val ref: KsonString, val failure: RefResolution.Failure) : UnresolvedRef
+    data class MissingTarget(override val ref: KsonString, val failure: RefResolutionFailure) : UnresolvedRef
 
     /** [ref] leads back to a schema earlier in its chain of `$ref`s */
     data class Cycle(override val ref: KsonString) : UnresolvedRef

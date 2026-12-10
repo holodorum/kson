@@ -13,19 +13,18 @@ import org.kson.ast.AstNode
 import org.kson.parser.Coordinates
 import org.kson.parser.Location
 import org.kson.schema.IndexedSchemaDocuments
-import org.kson.schema.RefResolution
-import org.kson.schema.ResolvedRef
 import org.kson.schema.SchemaDocument
-import org.kson.schema.descend
+import org.kson.schema.keywords.Ref
+import org.kson.schema.keywords.keyword
 import org.kson.validation.SourceContext
 import org.kson.value.KsonBoolean
-import org.kson.value.KsonString
 import org.kson.value.KsonValue
 import org.kson.value.toKsonValueOrNull
 import org.kson.walker.AstNodeWalker
+import org.kson.walker.KsonValueWalker
 import org.kson.walker.TreePointer
 import org.kson.walker.navigate
-import org.kson.walker.nodesAlong
+import org.kson.walker.navigateToLocationWithPointer
 import kotlin.js.ExperimentalJsExport
 import kotlin.js.JsExport
 
@@ -133,26 +132,17 @@ object KsonTooling {
 
         // Navigate to the node at the cursor position
         val nodeAtPosition = AstNodeWalker.navigate(schemaAst, documentPointer) ?: return emptyList()
-        // TODO - Currently we lookup the whole ref string. With sublocations we might be able to find the 'sublocation' to look up.
-        val refString = (nodeAtPosition.toKsonValueOrNull() as? KsonString)?.value ?: return emptyList()
+        // the parsed value leaves out a list element in error, which the AST keeps, so the `$ref` is found there by
+        // where it is rather than by the cursor's pointer
+        val refPointer = KsonValueWalker
+            .navigateToLocationWithPointer(parsedSchema, AstNodeWalker.getLocation(nodeAtPosition).start)
+            ?.pointerFromRoot?.takeIf { it.pointer.tokens.lastOrNull() == $$"$ref" } ?: return emptyList()
 
-        // Resolve the reference and return its location
         val indexedDocuments = IndexedSchemaDocuments(SchemaDocument(parsedSchema))
-        // a draft 7 `$ref` ignores the `$id` beside it, so it resolves against the base URI its holder is read under
-        val pathToHolder = AstNodeWalker.nodesAlong(schemaAst, documentPointer).dropLast(1)
-            .map { it.toKsonValueOrNull() ?: return emptyList() }
-        val baseUri = ResolvedRef(parsedSchema, indexedDocuments.rootBaseUri).descend(pathToHolder).resolvedValueBaseUri
-        val resolvedRef = (indexedDocuments.resolveRef(refString, baseUri) as? RefResolution.Found)
-            ?.target ?: return emptyList()
+        val holder = indexedDocuments.schemaInRootAt(checkNotNull(refPointer.parent()))
+        val target = holder?.keywords?.keyword<Ref>()?.target?.source?.location ?: return emptyList()
 
-        return listOf(
-            Range(
-                resolvedRef.resolvedValue.location.start.line,
-                resolvedRef.resolvedValue.location.start.column,
-                resolvedRef.resolvedValue.location.end.line,
-                resolvedRef.resolvedValue.location.end.column
-            )
-        )
+        return listOf(Range(target.start.line, target.start.column, target.end.line, target.end.column))
     }
 
     /**

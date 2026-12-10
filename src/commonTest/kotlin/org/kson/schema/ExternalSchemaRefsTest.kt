@@ -1,5 +1,7 @@
 package org.kson.schema
 
+import org.kson.schema.keywords.RefChainEnd
+import org.kson.schema.keywords.followRefs
 import org.kson.KsonCore
 import org.kson.parser.Coordinates
 import org.kson.parser.Location
@@ -21,10 +23,14 @@ import kotlin.test.assertSame
 class ExternalSchemaRefsTest {
     private fun value(source: String): KsonValue = assertNotNull(KsonCore.parseToAst(source).ksonValue)
 
-    private fun title(ref: ResolvedRef?): String? {
-        val schema = ref?.resolvedValue as? KsonObject
+    private fun title(resolved: JsonSchema?): String? {
+        val schema = resolved?.source as? KsonObject
         return (schema?.propertyLookup?.get("title") as? KsonString)?.value
     }
+
+    /** The schema [ref] names, resolved against [baseUri], or null when it names none */
+    private fun IndexedSchemaDocuments.schemaNamedBy(ref: String, baseUri: UriReference = rootSchema.baseUri) =
+        placeNamedBy(baseUri.resolve(ref))?.let(::schemaAt)
 
     /** The messages from validating [source] against the schema [indexedDocuments] was built for */
     private fun validationMessages(indexedDocuments: IndexedSchemaDocuments, source: String): List<LoggedMessage> {
@@ -55,10 +61,10 @@ class ExternalSchemaRefsTest {
         val rootDocument = SchemaDocument(root, UriReference.parse("file:///schemas/project/root.json"))
         val indexedDocuments = IndexedSchemaDocuments(rootDocument, documents)
 
-        val resolved = indexedDocuments.resolveRefIfPresent(root, indexedDocuments.rootBaseUri)
+        val resolved = followRefs(indexedDocuments.rootSchema)
 
-        assertEquals("Target", title(resolved))
-        assertEquals("file:///schemas/common/second.json", resolved.resolvedValueBaseUri.toString())
+        assertEquals("Target", title(resolved.schema))
+        assertEquals("file:///schemas/common/second.json", resolved.schema.baseUri.toString())
         assertEquals(emptyList(), indexedDocuments.missingDocumentUris)
         val messageTypes = validationMessages(indexedDocuments, "42").map { it.message.type }
         assertEquals(listOf(MessageType.SCHEMA_VALUE_TYPE_MISMATCH), messageTypes)
@@ -84,14 +90,12 @@ class ExternalSchemaRefsTest {
         val canonicalRootUri = UriReference.parse("https://example.test/schemas/canonical/root.json")
         val nestedBaseUri = UriReference.parse("https://example.test/schemas/nested/")
 
-        val viaPointer =
-            assertIs<RefResolution.Found>(indexedDocuments.resolveRef("#/definitions/nested", canonicalRootUri)).target
-        val viaId = assertIs<RefResolution.Found>(indexedDocuments.resolveRef("../nested/", canonicalRootUri)).target
-        val viaNestedBaseUri =
-            assertIs<RefResolution.Found>(indexedDocuments.resolveRef("value.json", nestedBaseUri)).target
+        val viaPointer = assertNotNull(indexedDocuments.schemaNamedBy("#/definitions/nested", canonicalRootUri))
+        val viaId = assertNotNull(indexedDocuments.schemaNamedBy("../nested/", canonicalRootUri))
+        val viaNestedBaseUri = assertNotNull(indexedDocuments.schemaNamedBy("value.json", nestedBaseUri))
 
-        assertEquals(canonicalRootUri, viaPointer.resolvedValueBaseUri)
-        assertSame(viaPointer.resolvedValue, viaId.resolvedValue)
+        assertEquals(nestedBaseUri, viaPointer.baseUri)
+        assertSame(viaPointer.source, viaId.source)
         assertEquals("External", title(viaNestedBaseUri))
         assertEquals(emptyList(), indexedDocuments.missingDocumentUris)
     }
@@ -193,7 +197,7 @@ class ExternalSchemaRefsTest {
         val indexedDocuments = IndexedSchemaDocuments(rootDocument, documents)
 
         assertEquals(emptyList(), indexedDocuments.missingDocumentUris)
-        val chainEnd = indexedDocuments.resolveRefIfPresent(root, indexedDocuments.rootBaseUri)
+        val chainEnd = assertIs<RefChainEnd.Unresolved>(followRefs(indexedDocuments.rootSchema))
         val cycle = assertIs<UnresolvedRef.Cycle>(chainEnd.unresolvedRef)
         assertSame((b as KsonObject).propertyLookup[$$"$ref"], cycle.ref)
         val messageTypes = validationMessages(indexedDocuments, "42").map { it.message.type }
@@ -213,15 +217,11 @@ class ExternalSchemaRefsTest {
         val indexedDocuments = IndexedSchemaDocuments(rootDocument, documents)
         val pointer = "#/definitions/str"
 
-        val viaRetrievalUri = assertIs<RefResolution.Found>(
-            indexedDocuments.resolveRef("file:///types.json$pointer", indexedDocuments.rootBaseUri)
-        ).target
-        val viaId = assertIs<RefResolution.Found>(
-            indexedDocuments.resolveRef("https://canonical.test/types.json$pointer", indexedDocuments.rootBaseUri)
-        ).target
+        val viaRetrievalUri = assertNotNull(indexedDocuments.schemaNamedBy("file:///types.json$pointer"))
+        val viaId = assertNotNull(indexedDocuments.schemaNamedBy("https://canonical.test/types.json$pointer"))
 
-        assertSame(viaRetrievalUri.resolvedValue, viaId.resolvedValue)
-        assertEquals("https://canonical.test/types.json", viaRetrievalUri.resolvedValueBaseUri.toString())
+        assertSame(viaRetrievalUri.source, viaId.source)
+        assertEquals("https://canonical.test/types.json", viaRetrievalUri.baseUri.toString())
     }
 
     @Test
@@ -284,11 +284,9 @@ class ExternalSchemaRefsTest {
         val rootDocument = SchemaDocument(value("{}"), UriReference.parse("file:///root.json"))
         val indexedDocuments = IndexedSchemaDocuments(rootDocument, documents)
 
-        val target = assertIs<RefResolution.Found>(
-            indexedDocuments.resolveRef("types.json#/extension/target", indexedDocuments.rootBaseUri)
-        ).target
+        val target = assertNotNull(indexedDocuments.schemaNamedBy("types.json#/extension/target"))
 
-        assertEquals("file:///types.json", target.resolvedValueBaseUri.toString())
+        assertEquals("file:///types.json", target.baseUri.toString())
     }
 
     @Test
@@ -311,9 +309,8 @@ class ExternalSchemaRefsTest {
 
         assertEquals(listOf(UriReference.parse("file:///schemas/types.json")), incomplete.missingDocumentUris)
         assertEquals(emptyList(), complete.missingDocumentUris)
-        assertEquals("file:///schemas/root.json", complete.rootBaseUri.toString())
-        assertEquals("file:///schemas/root.json", complete.rootSubschemaBaseUri.toString())
-        assertEquals("String", title(complete.resolveRefIfPresent(root, complete.rootBaseUri)))
+        assertEquals("file:///schemas/root.json", complete.rootSchema.baseUri.toString())
+        assertEquals("String", title(followRefs(complete.rootSchema).schema))
         val messageTypes = validationMessages(complete, "42").map { it.message.type }
         assertEquals(listOf(MessageType.SCHEMA_VALUE_TYPE_MISMATCH), messageTypes)
     }
@@ -336,7 +333,7 @@ class ExternalSchemaRefsTest {
 
         val indexedDocuments = IndexedSchemaDocuments(rootDocument)
 
-        assertEquals("file:///schemas/canonical/root.json", indexedDocuments.rootSubschemaBaseUri.toString())
+        assertEquals("file:///schemas/canonical/root.json", indexedDocuments.rootSchema.baseUri.toString())
         val messageTypes = validationMessages(indexedDocuments, "field: 42").map { it.message.type }
         assertEquals(listOf(MessageType.SCHEMA_VALUE_TYPE_MISMATCH), messageTypes)
     }

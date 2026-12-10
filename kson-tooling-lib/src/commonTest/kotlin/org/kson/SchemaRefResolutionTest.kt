@@ -404,6 +404,84 @@ class SchemaRefResolutionTest {
     }
 
     @Test
+    fun testResolveRef_ignoresTheIdOfAValueThatIsNoSchema() {
+        // a `$ref` makes `inner` a schema, but the value of `default` holding it is none, so its `$id` gives no
+        // base URI
+        assertRefResolution($$"""
+            properties:
+              a:
+                '$ref': '#/properties/b/default/inner'
+                .
+              b:
+                default:
+                  '$id': 'http://other.test/'
+                  inner:
+                    '$ref': '#/definitions/t<cursor>'
+                    .
+                  .
+                .
+              .
+            definitions:
+              t:
+                <target>type: string
+                .</target>
+        """.trimIndent())
+    }
+
+    @Test
+    fun testResolveRef_ignoresTheIdOfAValueUnderDefsNothingPointsTo() {
+        // `$defs` is no Draft 7 keyword and nothing points to `holder`, so `holder` is no schema and its `$id` gives
+        // no base URI
+        assertRefResolution($$"""
+            '$defs':
+              holder:
+                '$id': 'http://other.test/'
+                properties:
+                  p:
+                    '$ref': '#/definitions/t<cursor>'
+                    .
+                  .
+                .
+              .
+            definitions:
+              t:
+                <target>type: string
+                .</target>
+        """.trimIndent())
+    }
+
+    @Test
+    fun testResolveRef_appliesTheIdOfAValueUnderDefsARefPointsTo() {
+        // the `$ref` to `holder` makes it a schema, although `$defs` is no Draft 7 keyword, so its `$id` is the base
+        // URI of the `$ref` inside it
+        assertRefResolution($$"""
+            properties:
+              a:
+                '$ref': '#/$defs/holder'
+                .
+              .
+            '$defs':
+              holder:
+                '$id': 'http://other.test/'
+                properties:
+                  p:
+                    '$ref': '#/definitions/t<cursor>'
+                    .
+                  .
+                definitions:
+                  t:
+                    <target>type: string
+                    .</target>
+                  .
+                .
+              .
+            definitions:
+              t:
+                type: number
+        """.trimIndent())
+    }
+
+    @Test
     fun testResolveRef_afterListElementInError() {
         // The element in error keeps its index in the cursor's pointer, so the cursor's ref resolves
         // to `y`, not to the `z` that dropping the broken element would shift into its place
@@ -421,6 +499,27 @@ class SchemaRefResolutionTest {
               }</target>,
               z: { type: boolean }
             }
+        """.trimIndent())
+    }
+
+    @Test
+    fun testResolveRef_underAnIdAfterListElementInError() {
+        // the cursor's ref resolves under the `$id` of the element holding it, which follows the element in error
+        assertRefResolution($$"""
+            anyOf: [
+              { type: string },
+              ,
+              {
+                '$id': 'http://b.test/root.json'
+                properties: { p: { '$ref': '#/definitions/t<cursor>' } }
+                definitions: {
+                  t: <target>{
+                    title: inner
+                  }</target>
+                }
+              }
+            ]
+            definitions: { t: { title: outer } }
         """.trimIndent())
     }
 }

@@ -4,7 +4,6 @@ import org.kson.parser.MessageSink
 import org.kson.validation.SourceContext
 import org.kson.value.*
 
-// schema todo capture file/location info from schema to link back to schema def?
 /** A keyword of a schema */
 sealed interface Keyword {
     /**

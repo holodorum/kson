@@ -22,7 +22,7 @@ class Draft7Test {
             indexedDocuments.rootPlace,
             schema,
             schema.propertyLookup,
-            indexedDocuments.rootBaseUri,
+            indexedDocuments.rootSchema.baseUri,
             indexedDocuments
         )
 
