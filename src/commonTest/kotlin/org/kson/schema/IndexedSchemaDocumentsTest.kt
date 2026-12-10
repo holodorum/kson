@@ -627,6 +627,42 @@ class IndexedSchemaDocumentsTest {
     }
 
     @Test
+    fun readsAPointerRefAgainWhenTheSchemaItNamesMovesToAnotherUri() {
+        // `a` is deeper than `b`, so it takes s.json until `e`'s `$id`, found late through `hook2`, moves it away.
+        // With `definitions` read before `allOf`, the pointer into s.json finds `t` in `b` before `a` takes s.json;
+        // with `allOf` read first, it finds `t` only when read again once `a` has moved away.
+        val allOf = $$"""
+            allOf: [
+              { '$ref': '#/extension/e/x/y/a' },
+              { '$ref': 'file:///s.json#/extension/t' },
+              { '$ref': '#/extension/hook2' }
+            ]
+        """.trimIndent()
+        val definitions = $$"""
+            definitions: {
+              b: { '$id': 'file:///s.json', extension: { t: { '$ref': 'dep.json' } } }
+            }
+        """.trimIndent()
+        val extension = $$"""
+            extension: {
+              hook2: { '$ref': '#/extension/hook' }
+              hook: { '$ref': '#/extension/e' }
+              e: { '$id': 'http://e.test/', x: { y: { a: { '$id': 's.json' } } } }
+            }
+        """.trimIndent()
+        for (keys in listOf(listOf(allOf, definitions, extension), listOf(definitions, allOf, extension))) {
+            val root = value(keys.joinToString("\n"))
+            val indexedDocuments = IndexedSchemaDocuments(SchemaDocument(root, UriReference.parse("file:///root.json")))
+
+            assertEquals(
+                listOf(UriReference.parse("file:///dep.json")),
+                indexedDocuments.missingDocumentUris,
+                "keys in order ${root.propertyLookup.keys}"
+            )
+        }
+    }
+
+    @Test
     fun doesNotResolveARefToAnIdInAKeywordBesideARef() {
         val schema = $$"""
             properties:
