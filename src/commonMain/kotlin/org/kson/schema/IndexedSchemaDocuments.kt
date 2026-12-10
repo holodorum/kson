@@ -42,6 +42,9 @@ class IndexedSchemaDocuments(
     val root: SchemaDocument,
     additionalDocuments: List<SchemaDocument> = emptyList()
 ) {
+    /** The draft the documents are read by */
+    internal val draft: Draft = Draft7
+
     /** The meta-schema, the root and the additional documents */
     private val documents: List<SchemaDocument>
 
@@ -107,7 +110,7 @@ class IndexedSchemaDocuments(
     /** The retrieval URIs of referenced documents that were not supplied */
     val missingDocumentUris: List<UriReference>
         get() = schemas.mapNotNull { (place, schema) ->
-            val ref = Draft7.keywordsOf(schema)[$$"$ref"] as? KsonString ?: return@mapNotNull null
+            val ref = draft.keywordsOf(schema)[$$"$ref"] as? KsonString ?: return@mapNotNull null
             val refUri = baseUriOf(place).resolve(ref.value)
             refUri.withoutFragment().takeIf {
                 it.toString().isNotEmpty() && schemaIdentifiedBy(refUri) == null && schemaIdentifiedBy(it) == null
@@ -184,7 +187,7 @@ class IndexedSchemaDocuments(
     /** Returns the base URI of the value at [place] */
     internal fun baseUriOf(place: SchemaPlace): UriReference =
         enclosingPlaces(place).fold(documents[place.document].initialBaseUri) { baseUri, enclosing ->
-            schemas[enclosing]?.let { baseUri.withIdOf(it) } ?: baseUri
+            schemas[enclosing]?.let { baseUri.withIdOf(it, draft) } ?: baseUri
         }
 
     /** Returns the places of the values enclosing the value at [place], outermost first */
@@ -236,7 +239,7 @@ class IndexedSchemaDocuments(
             awaitingEnclosingSchema.remove(place)?.let(unread::addAll)
             for (enclosing in enclosingPlaces(place)) {
                 if (enclosing in schemas) continue
-                if (Draft7.keywordsOf(checkNotNull(valueAt(enclosing)))[$$"$id"] is KsonString) {
+                if (draft.keywordsOf(checkNotNull(valueAt(enclosing)))[$$"$id"] is KsonString) {
                     awaitingEnclosingSchema.getOrPut(enclosing, ::mutableListOf) += place
                 }
             }
@@ -244,11 +247,11 @@ class IndexedSchemaDocuments(
 
         private fun read(schema: SchemaPlace) {
             val value = schemas.getValue(schema)
-            val keywords = Draft7.keywordsOf(value)
+            val keywords = draft.keywordsOf(value)
             val baseUri = baseUriOf(schema)
-            if (keywords[$$"$id"] is KsonString) identifyById(schema, baseUri.withIdOf(value))
+            if (keywords[$$"$id"] is KsonString) identifyById(schema, baseUri.withIdOf(value, draft))
             (keywords[$$"$ref"] as? KsonString)?.let { follow(schema, baseUri.resolve(it.value)) }
-            Draft7.subschemaPaths(value).forEach { register(schema.below(it)) }
+            draft.subschemaPaths(value).forEach { register(schema.below(it)) }
         }
 
         private fun follow(schema: SchemaPlace, refUri: UriReference) {
@@ -302,12 +305,15 @@ fun ResolvedRef.descend(path: List<KsonValue>): ResolvedRef = path.fold(this) { 
 
 /**
  * The base URI for [schema]'s keywords when [schema] is read under this URI: [schema]'s `$id` resolved against this
- * URI, or this URI when [schema] has no `$id` that applies
+ * URI, or this URI when [schema] has no `$id` that applies by [draft]
  */
-fun UriReference.withIdOf(schema: KsonValue): UriReference {
-    val id = Draft7.keywordsOf(schema)[$$"$id"] as? KsonString ?: return this
+private fun UriReference.withIdOf(schema: KsonValue, draft: Draft): UriReference {
+    val id = draft.keywordsOf(schema)[$$"$id"] as? KsonString ?: return this
     return resolve(id.value).withoutEmptyFragment()
 }
+
+/** The base URI for [schema]'s keywords when [schema] is read under this URI by Draft 7 */
+fun UriReference.withIdOf(schema: KsonValue): UriReference = withIdOf(schema, Draft7)
 
 /** This URI without its fragment when that is empty, as `other.json#` identifies the same schema as `other.json` */
 private fun UriReference.withoutEmptyFragment(): UriReference = if (fragment == "") withoutFragment() else this

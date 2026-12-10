@@ -6,8 +6,8 @@ import org.kson.schema.keywords.Enum
 import org.kson.uri.UriReference
 import org.kson.value.*
 
-/** JSON Schema Draft 7: how its spelling of a schema object becomes keywords */
-internal object Draft7 {
+/** JSON Schema Draft 7 */
+internal object Draft7 : Draft {
     /**
      * The readers of Draft 7's keywords.  Their order matters three ways: it is the order of a schema's
      * [keywords][JsonSchema.keywords] and so, `type` aside, the order in which validation applies them; it is the
@@ -52,21 +52,14 @@ internal object Draft7 {
         schema("propertyNames") { PropertyNames(it) },
     )
 
-    /**
-     * The properties of [schema] that apply: a string `$ref` alone, as Draft 7 ignores the keywords beside it, or
-     * else all of them.  A value that is no object has none.
-     */
-    fun keywordsOf(schema: KsonValue): Map<String, KsonValue> {
+    /** A string `$ref` alone, as Draft 7 ignores the keywords beside it, or else all the properties of [schema] */
+    override fun keywordsOf(schema: KsonValue): Map<String, KsonValue> {
         val properties = (schema as? KsonObject)?.propertyLookup.orEmpty()
         val ref = properties[$$"$ref"]
         return if (ref is KsonString) mapOf($$"$ref" to ref) else properties
     }
 
-    /**
-     * The schema read from [schemaObject], the value at [place] among [indexedDocuments], under [baseUri].  Its
-     * keywords are read from the properties that apply ([keywordsOf]).
-     */
-    fun read(
+    override fun read(
         place: SchemaPlace,
         schemaObject: KsonObject,
         baseUri: UriReference,
@@ -77,11 +70,7 @@ internal object Draft7 {
         return JsonObjectSchema(reading.errors, reading.keywords)
     }
 
-    /**
-     * The JSON Pointer tokens from [schema] to each of its subschemas, under the properties that apply
-     * ([keywordsOf]).  A schema with a string `$ref` has none, and neither has a value that is no object.
-     */
-    fun subschemaPaths(schema: KsonValue): List<List<String>> {
+    override fun subschemaPaths(schema: KsonValue): List<List<String>> {
         val properties = keywordsOf(schema)
         return readers.flatMap { it.subschemaPaths(properties) }
     }
