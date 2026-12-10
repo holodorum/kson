@@ -9,7 +9,7 @@ import org.kson.validation.SourceContext
 import org.kson.validation.ValidationMode
 
 /** The `not` keyword: the instance must not be valid by [schema] */
-internal class Not(val schema: JsonSchema) : Applicator {
+internal class Not(override val schema: JsonSchema) : SingleSchemaApplicator {
 
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
         /**

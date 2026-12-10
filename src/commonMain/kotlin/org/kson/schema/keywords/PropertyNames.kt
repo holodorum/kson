@@ -8,7 +8,7 @@ import org.kson.validation.SourceContext
 /**
  * The `propertyNames` keyword: the name of every property of an object must be valid by [schema].
  */
-internal class PropertyNames(val schema: JsonSchema) : Applicator {
+internal class PropertyNames(override val schema: JsonSchema) : SingleSchemaApplicator {
 
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
         val node = ksonValue.asObjectInstance() ?: return

@@ -595,6 +595,19 @@ class PinsTest {
             "A: { title: Circle, description: round, default: circle, definitions: { d: {} }, const: circle }"
         )
         assertPinned(Pins.ofAll(besideAnnotations, kson("kind: circle")), branches = listOf(0))
+
+        for (unreadable in listOf("not", "contains", "propertyNames", "additionalProperties", "items", "if")) {
+            val besideUnreadable = unionWithKindRef("A: { const: circle, $unreadable: 42 }")
+            assertPinned(Pins.ofAll(besideUnreadable, kson("kind: circle")), branches = listOf(0))
+        }
+    }
+
+    @Test
+    fun anEnumStillPinsBesideKeywordsThatConstrainNothing() {
+        for (unreadable in listOf("not", "contains", "propertyNames", "additionalProperties", "items", "if")) {
+            val besideUnreadable = unionWithKindRef("A: { enum: [circle], $unreadable: 42 }")
+            assertPinned(Pins.ofAll(besideUnreadable, kson("kind: circle")), branches = listOf(0))
+        }
     }
 
     @Test

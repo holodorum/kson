@@ -16,9 +16,9 @@ import org.kson.validation.SourceContext
  * @param prefixItems the keyword of the same schema that holds the schemas for the leading items, if it has one
  */
 internal class Items(
-    val schema: JsonSchema,
+    override val schema: JsonSchema,
     private val prefixItems: PrefixItems?
-) : Applicator {
+) : SingleSchemaApplicator {
     private val prefixLength: Int = prefixItems?.schemas?.size ?: 0
 
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {

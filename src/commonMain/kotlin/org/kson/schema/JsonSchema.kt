@@ -89,10 +89,18 @@ internal class JsonObjectSchema(
 
   /**
    * The only keyword of this schema that constrains the instance, leaving `type` aside: its one assertion or
-   * applicator.  Null when it has none or several.
+   * applicator.  An applicator that [constrains nothing][constrainsNothing] does not count.  Null when the schema
+   * has no such keyword or several.
    */
   private val soleConstraint: Keyword? =
-    keywords.singleOrNull { (it is Assertion && it !is Type) || it is Applicator }
+    keywords.singleOrNull { ((it is Assertion && it !is Type) || it is Applicator) && !it.constrainsNothing() }
+
+  /** Whether this keyword constrains nothing because its one schema, or the condition of an `if`, is no schema */
+  private fun Keyword.constrainsNothing(): Boolean = when (this) {
+    is SingleSchemaApplicator -> schema.isNoSchema
+    is If -> condition.isNoSchema
+    else -> false
+  }
 
   override val isNoSchema: Boolean get() = ref?.unresolvedRef != null
 

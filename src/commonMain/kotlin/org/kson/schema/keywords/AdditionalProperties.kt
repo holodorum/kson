@@ -17,11 +17,11 @@ import org.kson.validation.SourceContext
  *   names it.
  */
 internal class AdditionalProperties(
-    val schema: JsonSchema,
+    override val schema: JsonSchema,
     properties: Properties?,
     patternProperties: PatternProperties?,
     private val title: String?
-) : Applicator {
+) : SingleSchemaApplicator {
 
     private val namedProperties: List<String> = properties?.byName.orEmpty().keys.map { it.value }
     private val namedPropertySet: Set<String> = namedProperties.toSet()

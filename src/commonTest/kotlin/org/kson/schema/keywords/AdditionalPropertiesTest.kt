@@ -5,6 +5,7 @@ import org.kson.KsonCore
 import org.kson.schema.JsonSchemaTest
 import org.kson.parser.messages.MessageType.SCHEMA_ADDITIONAL_PROPERTIES_NOT_ALLOWED
 import org.kson.parser.messages.MessageType.SCHEMA_ADDITIONAL_PROPERTY_SCHEMA_MISMATCH
+import org.kson.parser.messages.MessageType.SCHEMA_OBJECT_OR_BOOLEAN
 import org.kson.parser.messages.MessageType.SCHEMA_VALUE_TOO_LARGE
 import org.kson.parser.messages.MessageType.SCHEMA_VALUE_TYPE_MISMATCH
 import kotlin.test.Test
@@ -504,6 +505,41 @@ class AdditionalPropertiesTest : JsonSchemaTest {
             "Property 'task_a' must conform to 'JSON Object Schema'",
             errors[0].message.toString()
         )
+    }
+
+    @Test
+    fun testCombinatorBesideAKeywordThatConstrainsNothingIsStillNamed() {
+        // each keyword's schema is no schema, so the keyword constrains nothing and the `oneOf` is still the lone
+        // constraint of its schema
+        for (unreadable in listOf("not", "contains", "propertyNames", "additionalProperties", "items", "if")) {
+            val errors = validateAgainstSchemaWithErrors(
+                """
+                    task_a: "oops, should be an object"
+                """,
+                """
+                    {
+                        "additionalProperties": {
+                            "$unreadable": 42,
+                            "oneOf": [
+                                {"${'$'}ref": "#/${'$'}defs/TaskGroupModel"},
+                                {"${'$'}ref": "#/${'$'}defs/TaskModel"}
+                            ]
+                        },
+                        "${'$'}defs": {
+                            "TaskGroupModel": {"type": "object"},
+                            "TaskModel": {"type": "object"}
+                        }
+                    }
+                """,
+                listOf(SCHEMA_OBJECT_OR_BOOLEAN)
+            )
+
+            assertEquals(
+                "Property 'task_a' must conform to 'one of: TaskGroupModel, TaskModel'",
+                errors[0].message.toString(),
+                unreadable
+            )
+        }
     }
 
     @Test
