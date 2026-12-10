@@ -1,6 +1,7 @@
 package org.kson.schema
 
 import org.kson.parser.messages.Message
+import org.kson.stdlibx.concurrent.withLock
 import org.kson.uri.UriReference
 import org.kson.value.navigation.json_pointer.FragmentPointer
 import org.kson.value.navigation.json_pointer.JsonPointer
@@ -12,6 +13,15 @@ import org.kson.value.KsonValue
 
 /** A schema document's root [value] and the URI it was retrieved from, which may differ from its `$id` */
 data class SchemaDocument(val value: KsonValue, val retrievalUri: UriReference? = null)
+
+/**
+ * The place of a value among the documents of an [IndexedSchemaDocuments]: the index of its document there, and the
+ * JSON Pointer tokens from that document's root to the value
+ */
+internal data class SchemaPlace(val document: Int, val path: List<String>) {
+    /** The place [tokens] lead to from this one */
+    fun below(tokens: List<String>) = SchemaPlace(document, path + tokens)
+}
 
 /**
  * Indexes the schemas in [root] and [additionalDocuments] by retrieval URI and `$id`, to resolve `$ref`s among them.
@@ -32,29 +42,24 @@ class IndexedSchemaDocuments(
     val root: SchemaDocument,
     additionalDocuments: List<SchemaDocument> = emptyList()
 ) {
-    /**
-     * The location of a value: the index of its document in [documents], and the JSON Pointer tokens from that
-     * document's root to the value
-     */
-    private data class Place(val document: Int, val path: List<String>) {
-        fun below(tokens: List<String>) = Place(document, path + tokens)
-    }
-
     /** The meta-schema, the root and the additional documents */
     private val documents: List<SchemaDocument>
 
     /** The root of the last of [root] and [additionalDocuments] retrieved from each URI, by that URI */
-    private val documentRootsByUri: Map<UriReference, Place>
+    private val documentRootsByUri: Map<UriReference, SchemaPlace>
 
     /** The value of each schema found, by its place */
-    private val schemas = mutableMapOf<Place, KsonValue>()
+    private val schemas = mutableMapOf<SchemaPlace, KsonValue>()
 
     /** The schemas whose `$id` resolves to each URI, by that URI */
-    private val schemasById = mutableMapOf<UriReference, MutableSet<Place>>()
+    private val schemasById = mutableMapOf<UriReference, MutableSet<SchemaPlace>>()
 
     /** Ranks schemas whose `$id`s resolve to the same URI: the URI identifies the highest-ranked one */
     private val idOrder =
-        compareBy<Place>({ it.path.size }, { it.document }, { schemas.getValue(it).location.startOffset })
+        compareBy<SchemaPlace>({ it.path.size }, { it.document }, { schemas.getValue(it).location.startOffset })
+
+    /** The schema read at each place so far.  Every read and write of this map locks on the map itself. */
+    private val schemasRead = mutableMapOf<SchemaPlace, JsonSchema>()
 
     /** The base URI [root]'s value is read under: its retrieval URI without a fragment, or else empty */
     val rootBaseUri: UriReference = root.initialBaseUri
@@ -70,8 +75,33 @@ class IndexedSchemaDocuments(
         documents = listOf(metaSchema, root) + additionalDocuments
         // only its `$id` identifies the meta-schema, so any other schema claiming its URI wins
         documentRootsByUri =
-            documents.indices.drop(1).associateBy({ documents[it].initialBaseUri }) { Place(it, emptyList()) }
+            documents.indices.drop(1).associateBy({ documents[it].initialBaseUri }) { SchemaPlace(it, emptyList()) }
         Indexer().indexDocuments()
+    }
+
+    internal val rootPlace = SchemaPlace(ROOT_DOCUMENT, emptyList())
+
+    /** The schema [root] holds */
+    internal val rootSchema: JsonSchema get() = schemaAt(rootPlace)
+
+    /**
+     * The schema at [place], which must hold a value.  There is one schema per place: it is read when first asked
+     * for, and every later call returns the same object.
+     */
+    internal fun schemaAt(place: SchemaPlace): JsonSchema =
+        withLock(schemasRead) { schemasRead[place] ?: SchemaParser.read(place, this).also { schemasRead[place] = it } }
+
+    /**
+     * The schema read from [value], which must be a value inside one of the documents: the very object, not one
+     * equal to it
+     */
+    // schema todo remove once tooling navigates by schema instead of by value: this searches the documents
+    fun schemaOf(value: KsonValue): JsonSchema {
+        val metaSchemaLast = documents.indices.drop(1) + 0
+        val place = metaSchemaLast.firstNotNullOfOrNull { document ->
+            pathTo(value, documents[document].value)?.let { SchemaPlace(document, it) }
+        }
+        return schemaAt(requireNotNull(place) { "The value is in none of the documents" })
     }
 
     /** The retrieval URIs of referenced documents that were not supplied */
@@ -94,12 +124,16 @@ class IndexedSchemaDocuments(
      */
     fun resolveRef(ref: String, currentBaseUri: UriReference): RefResolution {
         val refUri = currentBaseUri.resolve(ref)
-        val target = placeNamedBy(refUri) ?: return when (val fragmentPointer = refUri.fragmentPointer()) {
+        val target = placeNamedBy(refUri) ?: return whyNothingIsNamedBy(refUri)
+        return RefResolution.Found(ResolvedRef(checkNotNull(valueAt(target)), baseUriOf(target)))
+    }
+
+    /** Why [uri] names no value, for a [uri] that [placeNamedBy] finds none for */
+    internal fun whyNothingIsNamedBy(uri: UriReference): RefResolution.Failure =
+        when (val fragmentPointer = uri.fragmentPointer()) {
             is FragmentPointer.Malformed -> RefResolution.MalformedPointer(fragmentPointer.message)
             else -> RefResolution.NotFound
         }
-        return RefResolution.Found(ResolvedRef(checkNotNull(valueAt(target)), baseUriOf(target)))
-    }
 
     /**
      * Resolves the `$ref` in [value], if any, following a chain of `$ref`s to the schema it ultimately
@@ -132,7 +166,7 @@ class IndexedSchemaDocuments(
      * Returns the place of the schema [uri] identifies, or null if no document was retrieved from [uri] and no schema's
      * `$id` resolves to it
      */
-    private fun schemaIdentifiedBy(uri: UriReference): Place? {
+    private fun schemaIdentifiedBy(uri: UriReference): SchemaPlace? {
         val identifyingUri = uri.withoutEmptyFragment()
         return documentRootsByUri[identifyingUri] ?: schemasById[identifyingUri]?.maxWithOrNull(idOrder)
     }
@@ -141,24 +175,24 @@ class IndexedSchemaDocuments(
      * Returns the place of the value [uri] names, or null if it names none.  That value is the schema [uri] identifies,
      * or else the value that [uri]'s JSON Pointer fragment names within the schema the rest of [uri] identifies.
      */
-    private fun placeNamedBy(uri: UriReference): Place? {
+    internal fun placeNamedBy(uri: UriReference): SchemaPlace? {
         schemaIdentifiedBy(uri)?.let { return it }
         val pointer = (uri.fragmentPointer() as? FragmentPointer.Valid)?.pointer ?: return null
         return schemaIdentifiedBy(uri.withoutFragment())?.below(pointer.tokens)?.takeIf { valueAt(it) != null }
     }
 
     /** Returns the base URI of the value at [place] */
-    private fun baseUriOf(place: Place): UriReference =
+    internal fun baseUriOf(place: SchemaPlace): UriReference =
         enclosingPlaces(place).fold(documents[place.document].initialBaseUri) { baseUri, enclosing ->
             schemas[enclosing]?.let { baseUri.withIdOf(it) } ?: baseUri
         }
 
     /** Returns the places of the values enclosing the value at [place], outermost first */
-    private fun enclosingPlaces(place: Place): List<Place> =
-        place.path.indices.map { Place(place.document, place.path.subList(0, it)) }
+    private fun enclosingPlaces(place: SchemaPlace): List<SchemaPlace> =
+        place.path.indices.map { SchemaPlace(place.document, place.path.subList(0, it)) }
 
     /** Returns the value at [place], or null if there is none. */
-    private fun valueAt(place: Place): KsonValue? =
+    internal fun valueAt(place: SchemaPlace): KsonValue? =
         place.path.fold<String, KsonValue?>(documents[place.document].value) { value, token ->
             when (value) {
                 is KsonObject -> value.propertyLookup[token]
@@ -178,24 +212,24 @@ class IndexedSchemaDocuments(
      */
     private inner class Indexer {
         /** The schemas to read, some of them again */
-        private val unread = ArrayDeque<Place>()
+        private val unread = ArrayDeque<SchemaPlace>()
 
         /** The URI each schema's `$id` resolved to when the schema was last read */
-        private val idUris = mutableMapOf<Place, UriReference>()
+        private val idUris = mutableMapOf<SchemaPlace, UriReference>()
 
         /** The schemas whose `$ref` has pointed into each resource, by the resource's URI */
-        private val referringSchemas = mutableMapOf<UriReference, MutableSet<Place>>()
+        private val referringSchemas = mutableMapOf<UriReference, MutableSet<SchemaPlace>>()
 
         /** For each value that has an `$id` but is not a schema yet, the schemas found inside it so far */
-        private val awaitingEnclosingSchema = mutableMapOf<Place, MutableList<Place>>()
+        private val awaitingEnclosingSchema = mutableMapOf<SchemaPlace, MutableList<SchemaPlace>>()
 
         fun indexDocuments() {
-            documents.indices.forEach { register(Place(it, emptyList())) }
+            documents.indices.forEach { register(SchemaPlace(it, emptyList())) }
             while (unread.isNotEmpty()) read(unread.removeFirst())
         }
 
         /** Makes the value at [place] a schema and queues it for reading, unless it is a schema already */
-        private fun register(place: Place) {
+        private fun register(place: SchemaPlace) {
             if (place in schemas) return
             schemas[place] = checkNotNull(valueAt(place))
             unread += place
@@ -207,7 +241,7 @@ class IndexedSchemaDocuments(
             }
         }
 
-        private fun read(schema: Place) {
+        private fun read(schema: SchemaPlace) {
             val value = schemas.getValue(schema)
             val keywords = keywordsOf(value)
             val baseUri = baseUriOf(schema)
@@ -220,7 +254,7 @@ class IndexedSchemaDocuments(
             }
         }
 
-        private fun follow(schema: Place, refUri: UriReference) {
+        private fun follow(schema: SchemaPlace, refUri: UriReference) {
             referringSchemas.getOrPut(refUri.withoutFragment(), ::mutableSetOf) += schema
             placeNamedBy(refUri)?.let(::register)
         }
@@ -229,7 +263,7 @@ class IndexedSchemaDocuments(
          * Identifies [schema] by [idUri], the URI its `$id` resolves to under its current base URI.  [schema] stops
          * being identified by the URI its `$id` resolved to before, if that was different.
          */
-        private fun identifyById(schema: Place, idUri: UriReference) {
+        private fun identifyById(schema: SchemaPlace, idUri: UriReference) {
             val previousIdUri = idUris.put(schema, idUri)
             if (previousIdUri == idUri) return
             if (previousIdUri != null) {
@@ -240,6 +274,21 @@ class IndexedSchemaDocuments(
             unread += referringSchemas[idUri].orEmpty()
         }
     }
+}
+
+/** The index of [IndexedSchemaDocuments.root] among the documents, which the meta-schema precedes */
+private const val ROOT_DOCUMENT = 1
+
+/** The JSON Pointer tokens from [from] to [target] inside it, or null when [target] is not inside [from] */
+private fun pathTo(target: KsonValue, from: KsonValue): List<String>? = when {
+    from === target -> emptyList()
+    from is KsonObject -> from.propertyLookup.firstNotNullOfOrNull { (key, value) ->
+        pathTo(target, value)?.let { listOf(key) + it }
+    }
+    from is KsonList -> from.elements.withIndex().firstNotNullOfOrNull { (index, element) ->
+        pathTo(target, element)?.let { listOf(index.toString()) + it }
+    }
+    else -> null
 }
 
 /** The base URI this document's root `$id` resolves against: its retrieval URI without a fragment, or else empty */

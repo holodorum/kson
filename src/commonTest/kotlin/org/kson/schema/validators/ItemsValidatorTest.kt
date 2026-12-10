@@ -1,11 +1,46 @@
 package org.kson.schema.validators
 
+import org.kson.KsonCore
+import org.kson.parser.LoggedMessage
 import org.kson.schema.JsonSchemaTest
+import org.kson.parser.messages.MessageType.SCHEMA_REF_RESOLUTION_FAILED
+import org.kson.parser.messages.MessageType.SCHEMA_VALUE_TYPE_MISMATCH
+import org.kson.value.KsonList
+import kotlin.test.assertIs
 import org.kson.parser.messages.MessageType.SCHEMA_ADDITIONAL_ITEMS_NOT_ALLOWED
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class ItemsValidatorTest : JsonSchemaTest {
+    /** A tuple whose first entry is no schema and whose second requires a string */
+    private val tupleWithUnreadableFirstItem = $$"""[{ "$ref": "#/missing" }, { "type": "string" }]"""
+
+    /** The messages validating [document] reports by [schema], which has one error itself: an unresolved `$ref` */
+    private fun validateBySchemaWithUnresolvedRef(document: String, schema: String): List<LoggedMessage> =
+        validateAgainstSchemaWithErrors(document, schema, listOf(SCHEMA_REF_RESOLUTION_FAILED))
+
+    @Test
+    fun testATupleEntryThatIsNoSchemaLeavesTheLaterItemsInPlace() {
+        val schema = """{ "items": $tupleWithUnreadableFirstItem }"""
+        assertEquals(emptyList(), validateBySchemaWithUnresolvedRef("""[1, "x"]""", schema))
+
+        val secondItemNotAString = """["x", 1]"""
+        val messages = validateBySchemaWithUnresolvedRef(secondItemNotAString, schema)
+        assertEquals(listOf(SCHEMA_VALUE_TYPE_MISMATCH), messages.map { it.message.type })
+        val secondItem = assertIs<KsonList>(KsonCore.parseToAst(secondItemNotAString).ksonValue).elements[1]
+        assertEquals(secondItem.location, messages.single().location)
+    }
+
+    @Test
+    fun testAdditionalItemsFollowATupleEntryThatIsNoSchema() {
+        val schema = """{ "items": $tupleWithUnreadableFirstItem, "additionalItems": false }"""
+        assertEquals(emptyList(), validateBySchemaWithUnresolvedRef("""[1, "x"]""", schema))
+
+        val messages = validateBySchemaWithUnresolvedRef("""[1, "x", 2]""", schema)
+        assertEquals(listOf(SCHEMA_ADDITIONAL_ITEMS_NOT_ALLOWED), messages.map { it.message.type })
+        assertEquals("Expected at most 2 items, but found 3", messages.single().message.toString())
+    }
+
     @Test
     fun testAdditionalItemsErrorIncludesCounts() {
         val errors = assertKsonSchemaErrors(

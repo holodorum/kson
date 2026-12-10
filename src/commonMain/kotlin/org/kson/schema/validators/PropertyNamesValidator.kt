@@ -8,6 +8,7 @@ import org.kson.validation.SourceContext
 
 internal class PropertyNamesValidator(private val propertyNamesSchema: JsonSchema) : JsonObjectValidator() {
     override fun validateObject(node: KsonObject, messageSink: MessageSink, sourceContext: SourceContext) {
+        if (propertyNamesSchema.isNoSchema) return
         node.propertyMap.forEach { (_, property) ->
             propertyNamesSchema.validate(property.propName, messageSink, sourceContext)
         }

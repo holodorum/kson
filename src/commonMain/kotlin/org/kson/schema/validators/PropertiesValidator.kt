@@ -12,9 +12,9 @@ import org.kson.schema.validateProperty
 import org.kson.validation.SourceContext
 
 /** A pre-compiled regex from a JSON Schema `patternProperties` key, paired with its sub-schema. */
-internal data class CompiledPatternSchema(val regex: Regex, val schema: JsonSchema?)
+internal data class CompiledPatternSchema(val regex: Regex, val schema: JsonSchema)
 
-internal class PropertiesValidator(internal val propertySchemas: Map<KsonString, JsonSchema?>?,
+internal class PropertiesValidator(internal val propertySchemas: Map<KsonString, JsonSchema>?,
                           private val compiledPatterns: List<CompiledPatternSchema>?,
                           private val additionalPropertiesValidator: AdditionalPropertiesValidator?)
     : JsonObjectValidator() {
@@ -25,8 +25,8 @@ internal class PropertiesValidator(internal val propertySchemas: Map<KsonString,
 
         // First, validate regular properties
         propertySchemas?.forEach { (key, schema) ->
-            objectProperties[key.value]?.let { objectProperty ->
-                schema?.validateProperty(objectProperty, messageSink, sourceContext, key.value)
+            objectProperties[key.value]?.takeUnless { schema.isNoSchema }?.let { objectProperty ->
+                schema.validateProperty(objectProperty, messageSink, sourceContext, key.value)
             }
             seenKeys.add(key.value)
         }
@@ -56,7 +56,7 @@ internal class PropertiesValidator(internal val propertySchemas: Map<KsonString,
         patterns.forEach { (regex, schema) ->
             if (regex.containsMatchIn(propertyName)) {
                 matchedAnyPattern = true
-                schema?.validate(propertyValue, messageSink, sourceContext)
+                if (!schema.isNoSchema) schema.validate(propertyValue, messageSink, sourceContext)
             }
         }
         return matchedAnyPattern
@@ -90,6 +90,7 @@ internal data class AdditionalPropertiesBooleanValidator(
 
 internal data class AdditionalPropertiesSchemaValidator(val schema: JsonSchema) : AdditionalPropertiesValidator {
     override fun validateProperties(remainingProperties: Map<String, KsonObjectProperty>, location: Location, messageSink: MessageSink, sourceContext: SourceContext) {
+        if (schema.isNoSchema) return
         remainingProperties.forEach { (_, property) ->
             val propertyMessageSink = MessageSink()
             schema.validate(property.propValue, propertyMessageSink, sourceContext)

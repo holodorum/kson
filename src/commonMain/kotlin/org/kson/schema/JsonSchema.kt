@@ -2,6 +2,7 @@ package org.kson.schema
 import org.kson.value.KsonNumber
 import org.kson.value.KsonString
 import org.kson.value.KsonValue
+import org.kson.parser.LoggedMessage
 import org.kson.parser.MessageSink
 import org.kson.parser.NumberParser
 import org.kson.parser.messages.MessageType
@@ -19,9 +20,26 @@ import org.kson.validation.Validator
 private const val GENERIC_OBJECT_SCHEMA_DESCRIPTION = "JSON Object Schema"
 
 /**
- * Base [JsonSchema] type that [KsonValue]s may be validated against
+ * Base [JsonSchema] type that [KsonValue]s may be validated against.  There is one per [SchemaPlace], however
+ * many keywords and `$ref`s lead to it.
  */
 sealed interface JsonSchema: Validator {
+  /**
+   * What is wrong with this schema and with its subschemas, in the order they were read.  The target of a `$ref`
+   * is not a subschema: its errors are its own.
+   */
+  val errors: List<LoggedMessage>
+
+  /**
+   * True when this is no schema to validate by: its value is neither an object nor a boolean, or its `$ref`
+   * names nothing.  A keyword that applies such a schema constrains nothing by it.  Validating by it directly
+   * reports its [errors].
+   */
+  val isNoSchema: Boolean
+
+  /** The keywords of this schema that validate, other than `type`, in the order validation applies them */
+  val keywords: List<JsonSchemaValidator>
+
   /**
    * A guaranteed non-null description for this schema that may be used in user-facing messages.  Should be defaulted
    * to something reasonable (if not as helpful) when the schema provides neither a description nor a title
@@ -58,15 +76,22 @@ internal fun JsonSchema.isValid(
  * The main [JsonSchema] object representation
  */
 internal class JsonObjectSchema(
+    override val errors: List<LoggedMessage>,
+
     val title: String?,
     val description: String?,
     val comment: String?,
     val default: KsonValue?,
-    val definitions: Map<KsonString, JsonSchema?>?,
+    val definitions: Map<KsonString, JsonSchema>?,
 
     private val typeValidator: TypeValidator?,
-    private val schemaValidators: List<JsonSchemaValidator>
+    override val keywords: List<JsonSchemaValidator>
 ) : JsonSchema {
+
+  /** The `$ref` of this schema, then its only keyword: Draft 7 applies only the `$ref` of a schema that has one */
+  internal val ref: RefValidator? get() = keywords.singleOrNull() as? RefValidator
+
+  override val isNoSchema: Boolean get() = ref?.unresolvedRef != null
 
   override fun descriptionWithDefault(): String {
     return description ?: title ?: synthesizeDescription() ?: GENERIC_OBJECT_SCHEMA_DESCRIPTION
@@ -74,7 +99,7 @@ internal class JsonObjectSchema(
 
   /** A description from the structure of a lone `$ref` or combinator, or `null` when too generic to name. */
   private fun synthesizeDescription(): String? {
-    val sole = schemaValidators.singleOrNull() ?: return null
+    val sole = keywords.singleOrNull() ?: return null
     return when (sole) {
       is RefValidator -> sole.refShortName()
       is OneOfValidator -> combinatorDescription("one of", sole.oneOf)
@@ -85,7 +110,8 @@ internal class JsonObjectSchema(
   }
 
   /** `null` as soon as any branch is anonymous: a partial list would read as the only allowed shapes. */
-  private fun combinatorDescription(prefix: String, branches: List<JsonSchema>): String? {
+  private fun combinatorDescription(prefix: String, declared: List<JsonSchema>): String? {
+    val branches = declared.filterNot { it.isNoSchema }
     if (branches.isEmpty()) return null
     val names = branches.map { branchName(it) ?: return null }
     return "$prefix: ${names.joinToString(", ")}"
@@ -94,10 +120,8 @@ internal class JsonObjectSchema(
   private fun branchName(branch: JsonSchema): String? {
     if (branch !is JsonObjectSchema) return null
     branch.title?.let { return it }
-    return branch.soleRefValidator()?.refShortName()
+    return branch.ref?.refShortName()
   }
-
-  private fun soleRefValidator(): RefValidator? = schemaValidators.singleOrNull() as? RefValidator
 
   /**
    * This schema plus the target of a lone `$ref` and each `allOf` member, transitively: all of them
@@ -108,17 +132,17 @@ internal class JsonObjectSchema(
    */
   private fun compositionSources(): List<JsonObjectSchema> {
     val sources = mutableListOf<JsonObjectSchema>()
-    val pending = ArrayDeque(listOf(this to emptyList<RefValidator>()))
+    val pending = ArrayDeque(listOf(this to emptyList<JsonSchema>()))
     while (pending.isNotEmpty()) {
-      val (schema, followedRefs) = pending.removeFirst()
+      val (schema, followedTargets) = pending.removeFirst()
       sources.add(schema)
-      val ref = schema.soleRefValidator()
-      if (ref != null && followedRefs.none(ref::hasSameTargetAs)) {
-        (ref.resolvedSchema() as? JsonObjectSchema)?.let { pending.add(it to followedRefs + ref) }
+      val target = schema.ref?.chainEnd()
+      if (target is JsonObjectSchema && followedTargets.none { it === target }) {
+        pending.add(target to followedTargets + target)
       }
-      schema.schemaValidators.filterIsInstance<AllOfValidator>()
-        .flatMap { it.allOf.filterIsInstance<JsonObjectSchema>() }
-        .mapTo(pending) { it to followedRefs }
+      schema.keywords.filterIsInstance<AllOfValidator>()
+        .flatMap { allOf -> allOf.allOf.filterIsInstance<JsonObjectSchema>().filterNot { it.isNoSchema } }
+        .mapTo(pending) { it to followedTargets }
     }
     return sources
   }
@@ -154,16 +178,16 @@ internal class JsonObjectSchema(
     }.toMap()
 
   /** The values this schema's lone validator restricts its target to, or `null` if it doesn't pin. */
-  internal fun pinnedValues(): Set<KsonValue>? = schemaValidators.singleOrNull()?.pinnedValues()
+  internal fun pinnedValues(): Set<KsonValue>? = keywords.singleOrNull()?.pinnedValues()
 
   private fun ownRequiredProperties(): Set<String> =
-    schemaValidators.filterIsInstance<RequiredValidator>()
+    keywords.filterIsInstance<RequiredValidator>()
       .firstOrNull()
       ?.required
       ?.mapTo(mutableSetOf()) { it.value } ?: emptySet()
 
-  private fun ownPropertySchemas(): Map<KsonString, JsonSchema?> =
-    schemaValidators.filterIsInstance<PropertiesValidator>()
+  private fun ownPropertySchemas(): Map<KsonString, JsonSchema> =
+    keywords.filterIsInstance<PropertiesValidator>()
       .firstOrNull()
       ?.propertySchemas ?: emptyMap()
 
@@ -183,7 +207,7 @@ internal class JsonObjectSchema(
       }
     }
 
-    schemaValidators.forEach { validator ->
+    keywords.forEach { validator ->
       validator.validate(ksonValue, messageSink, sourceContext)
     }
   }
@@ -193,6 +217,10 @@ internal class JsonObjectSchema(
  * The most basic valid JsonSchema: `true` accepts all Json, `false` accepts none.
  */
 internal class JsonBooleanSchema(val valid: Boolean) : JsonSchema {
+  override val errors: List<LoggedMessage> get() = emptyList()
+  override val isNoSchema: Boolean get() = false
+  override val keywords: List<JsonSchemaValidator> get() = emptyList()
+
   override fun descriptionWithDefault() = if (valid) "This schema accepts all JSON as valid" else "This schema rejects all JSON as invalid"
   override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
     if (valid) {
@@ -200,6 +228,19 @@ internal class JsonBooleanSchema(val valid: Boolean) : JsonSchema {
     } else {
       messageSink.error(ksonValue.location, MessageType.SCHEMA_FALSE_SCHEMA_ERROR.create())
     }
+  }
+}
+
+/** The value [source] where a schema is expected, which is neither an object nor a boolean */
+internal class MalformedSchema(source: KsonValue) : JsonSchema {
+  override val errors: List<LoggedMessage> =
+    listOf(LoggedMessage(source.location, MessageType.SCHEMA_OBJECT_OR_BOOLEAN.create()))
+  override val isNoSchema: Boolean get() = true
+  override val keywords: List<JsonSchemaValidator> get() = emptyList()
+
+  override fun descriptionWithDefault() = GENERIC_OBJECT_SCHEMA_DESCRIPTION
+  override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
+    errors.forEach { messageSink.error(it.location, it.message) }
   }
 }
 

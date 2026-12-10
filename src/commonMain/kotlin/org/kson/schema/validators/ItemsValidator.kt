@@ -35,7 +35,7 @@ internal data class LeadingItemsTupleValidator(private val schemas: List<JsonSch
             if (i >= list.elements.size) {
                 break
             }
-            schemas[i].validate(list.elements[i], messageSink, sourceContext)
+            if (!schemas[i].isNoSchema) schemas[i].validate(list.elements[i], messageSink, sourceContext)
         }
         return schemas.size
     }
@@ -43,7 +43,7 @@ internal data class LeadingItemsTupleValidator(private val schemas: List<JsonSch
 
 internal data class LeadingItemsSchemaValidator(private val jsonSchema: JsonSchema): LeadingItemsValidator {
     override fun validateArray(list: KsonList, messageSink: MessageSink, sourceContext: SourceContext): Int {
-        list.elements.forEach {
+        if (!jsonSchema.isNoSchema) list.elements.forEach {
             jsonSchema.validate(it, messageSink, sourceContext)
         }
         return list.elements.size
@@ -65,7 +65,7 @@ internal data class AdditionalItemsBooleanValidator(val allowed: Boolean, privat
 }
 internal data class AdditionalItemsSchemaValidator(val schema: JsonSchema): AdditionalItemsValidator {
     override fun validateArray(remainingItems: List<KsonValue>, actualCount: Int, location: Location, messageSink: MessageSink, sourceContext: SourceContext) {
-        remainingItems.forEach {
+        if (!schema.isNoSchema) remainingItems.forEach {
             schema.validate(it, messageSink, sourceContext)
         }
     }

@@ -1,8 +1,6 @@
 package org.kson.schema
 
 import org.kson.KsonCore
-import org.kson.parser.MessageSink
-import org.kson.uri.UriReference
 import org.kson.value.KsonList
 import org.kson.value.KsonObject
 import org.kson.value.KsonValue
@@ -15,26 +13,14 @@ class PinsTest {
     private fun kson(source: String): KsonValue =
         assertNotNull(KsonCore.parseToAst(source).ksonValue, "should parse: $source")
 
-    private fun compile(node: KsonValue, baseUri: UriReference, indexedDocuments: IndexedSchemaDocuments): JsonSchema? =
-        SchemaParser.parseSchemaElement(node, MessageSink(), baseUri, indexedDocuments)
-
-    private fun compiled(schema: String): JsonSchema {
-        val node = kson(schema)
-        return assertNotNull(
-            compile(node, UriReference.parse(""), IndexedSchemaDocuments(SchemaDocument(node))),
-            "should compile: $schema"
-        )
-    }
+    private fun compiled(schema: String): JsonSchema = IndexedSchemaDocuments(SchemaDocument(kson(schema))).rootSchema
 
     private fun branchesOf(union: String): List<JsonSchema> {
         val root = kson(union) as KsonObject
         val indexedDocuments = IndexedSchemaDocuments(SchemaDocument(root))
         val oneOf = root.propertyLookup.getValue("oneOf") as KsonList
-        return oneOf.elements.map {
-            val baseUri =
-                ResolvedRef(root, indexedDocuments.rootBaseUri).descend(listOf(oneOf, it)).resolvedValueBaseUri
-            assertNotNull(compile(it, baseUri, indexedDocuments), "should compile: $it")
-        }
+        val rootPlace = indexedDocuments.rootPlace
+        return oneOf.elements.indices.map { indexedDocuments.schemaAt(rootPlace.below(listOf("oneOf", "$it"))) }
     }
 
     private val shapes = branchesOf(
@@ -775,11 +761,13 @@ class PinsTest {
     }
 
     @Test
-    fun aBranchThatDidNotCompilePinsNothingAndStaysACandidate() {
-        val circle = shapes.first()
+    fun aBranchThatIsNoSchemaPinsNothingAndStaysACandidate() {
+        val circle = "{ properties: { kind: { const: circle } } }"
+        val nothingThenCircle = branchesOf($$"oneOf: [42, $$circle]")
+        val nothingTwice = branchesOf($$"oneOf: [42, { '$ref': '#/nope' }]")
 
-        assertCandidates(Pins.ofAll(listOf(null, circle), kson("kind: square")), branches = listOf(0))
-        assertPinned(Pins.ofAll(listOf(null, circle), kson("kind: circle")), branches = listOf(1))
-        assertCandidates(Pins.ofAll(listOf(null, null), kson("kind: circle")), branches = listOf(0, 1))
+        assertCandidates(Pins.ofAll(nothingThenCircle, kson("kind: square")), branches = listOf(0))
+        assertPinned(Pins.ofAll(nothingThenCircle, kson("kind: circle")), branches = listOf(1))
+        assertCandidates(Pins.ofAll(nothingTwice, kson("kind: circle")), branches = listOf(0, 1))
     }
 }

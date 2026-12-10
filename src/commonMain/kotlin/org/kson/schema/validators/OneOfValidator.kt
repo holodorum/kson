@@ -10,12 +10,14 @@ import org.kson.validation.SourceContext
 import org.kson.validation.ValidationMode
 
 internal class OneOfValidator(internal val oneOf: List<JsonSchema>) : JsonSchemaValidator {
+    private val branchesToTry = oneOf.filterNot { it.isNoSchema }
+
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
         val matchAttemptMessageSinks: MutableList<LabelledMessageSink> = mutableListOf()
         val matchedSchemas: MutableList<JsonSchema> = mutableListOf()
 
         // every branch is evaluated, since more than one matching is itself a failure
-        oneOf.forEach {
+        branchesToTry.forEach {
             val oneOfMessageSink = MessageSink()
             it.validate(ksonValue, oneOfMessageSink, sourceContext)
             matchAttemptMessageSinks.add(LabelledMessageSink(it.descriptionWithDefault(), oneOfMessageSink))
@@ -29,7 +31,7 @@ internal class OneOfValidator(internal val oneOf: List<JsonSchema>) : JsonSchema
 
             matchedSchemas.isEmpty() -> {
                 reportUnionMatchFailure(
-                    oneOf, ksonValue, messageSink, matchAttemptMessageSinks,
+                    branchesToTry, ksonValue, messageSink, matchAttemptMessageSinks,
                     SCHEMA_ONE_OF_VALIDATION_FAILED.create(), sourceContext
                 )
             }

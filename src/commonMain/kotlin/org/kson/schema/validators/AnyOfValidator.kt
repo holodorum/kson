@@ -8,9 +8,11 @@ import org.kson.schema.JsonSchemaValidator
 import org.kson.validation.SourceContext
 
 internal class AnyOfValidator(internal val anyOf: List<JsonSchema>) : JsonSchemaValidator {
+    private val branchesToTry = anyOf.filterNot { it.isNoSchema }
+
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
         val matchAttemptMessageSinks: MutableList<LabelledMessageSink> = mutableListOf()
-        val anyValid = anyOf.any {
+        val anyValid = branchesToTry.any {
             val anyOfMessageSink = MessageSink()
             it.validate(ksonValue, anyOfMessageSink, sourceContext)
             matchAttemptMessageSinks.add(LabelledMessageSink(it.descriptionWithDefault(), anyOfMessageSink))
@@ -19,7 +21,7 @@ internal class AnyOfValidator(internal val anyOf: List<JsonSchema>) : JsonSchema
 
         if (!anyValid) {
             reportUnionMatchFailure(
-                anyOf, ksonValue, messageSink, matchAttemptMessageSinks,
+                branchesToTry, ksonValue, messageSink, matchAttemptMessageSinks,
                 SCHEMA_ANY_OF_VALIDATION_FAILED.create(), sourceContext
             )
         }

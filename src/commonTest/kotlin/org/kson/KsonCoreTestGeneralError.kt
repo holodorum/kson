@@ -3,7 +3,6 @@ package org.kson
 import org.kson.KsonCoreTest.CompileSettings
 import org.kson.parser.Location
 import org.kson.parser.messages.MessageType.*
-import org.kson.schema.JsonBooleanSchema
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -30,7 +29,7 @@ class KsonCoreTestGeneralError: KsonCoreTestError {
         KsonCore.parseToAst("""
             - 
         """.trimIndent(),
-            CoreCompileConfig(schemaJson = JsonBooleanSchema(true))
+            CoreCompileConfig(schemaJson = KsonCore.parseSchema("true").jsonSchema)
         )
     }
 

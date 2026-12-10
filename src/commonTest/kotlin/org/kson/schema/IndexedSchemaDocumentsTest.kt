@@ -975,4 +975,24 @@ class IndexedSchemaDocumentsTest {
         """.trimIndent()
         assertEquals("target", resolveField(schema).first)
     }
+
+    @Test
+    fun refsToOnePlaceLeadToTheSchemaReadThere() {
+        val indexedDocuments = IndexedSchemaDocuments(SchemaDocument(value(
+            $$"""
+                properties: { p: { '$ref': '#/definitions/a' }, q: { '$ref': '#/definitions/a' } }
+                definitions: { a: { type: string } }
+            """.trimIndent()
+        )))
+        val root = assertIs<JsonObjectSchema>(indexedDocuments.rootSchema)
+        fun refTargetOf(property: String): JsonSchema? {
+            val holder = indexedDocuments.schemaAt(indexedDocuments.rootPlace.below(listOf("properties", property)))
+            return assertIs<JsonObjectSchema>(holder).ref?.target
+        }
+
+        val a = root.definitions?.entries?.single { it.key.value == "a" }?.value
+        assertIs<JsonObjectSchema>(a)
+        assertSame(a, refTargetOf("p"))
+        assertSame(a, refTargetOf("q"))
+    }
 }

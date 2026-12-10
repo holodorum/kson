@@ -46,6 +46,7 @@ internal data class DependencyValidatorArray(val dependency: Set<KsonString>) : 
 }
 internal data class DependencyValidatorSchema(val dependency: JsonSchema) : DependencyValidator {
     override fun validate(ksonObject: KsonObject, requiredBy: KsonObjectProperty, messageSink: MessageSink, sourceContext: SourceContext) {
+        if (dependency.isNoSchema) return
         val dependencyErrorsMessageSink = MessageSink()
         dependency.validate(ksonObject, dependencyErrorsMessageSink, sourceContext)
         if (dependencyErrorsMessageSink.loggedMessages().isNotEmpty()) {

@@ -8,9 +8,17 @@ import org.kson.schema.isValid
 import org.kson.validation.SourceContext
 import org.kson.validation.ValidationMode
 
-internal class IfValidator(private val ifSchema: JsonSchema, private val thenSchema: JsonSchema?, private val elseSchema: JsonSchema?) :
+/**
+ * @param thenSchema the `then` schema, or null when the schema has none
+ * @param elseSchema the `else` schema, or null when the schema has none
+ */
+internal class IfValidator(private val ifSchema: JsonSchema, thenSchema: JsonSchema?, elseSchema: JsonSchema?) :
     JsonSchemaValidator {
+    private val thenSchema = thenSchema?.takeUnless { it.isNoSchema }
+    private val elseSchema = elseSchema?.takeUnless { it.isNoSchema }
+
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {
+        if (ifSchema.isNoSchema) return
         branchToApply(ksonValue, sourceContext)?.validate(ksonValue, messageSink, sourceContext)
     }
 

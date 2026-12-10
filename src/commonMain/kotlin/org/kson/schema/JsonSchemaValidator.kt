@@ -6,7 +6,8 @@ import org.kson.validation.Validator
 import org.kson.value.*
 
 // schema todo capture file/location info from schema to link back to schema def?
-internal interface JsonSchemaValidator: Validator {
+/** A keyword of a schema, which validates by what it holds */
+interface JsonSchemaValidator: Validator {
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext)
 
     // schema todo introspection on the execution interface: this asks a validator what it *declares*,

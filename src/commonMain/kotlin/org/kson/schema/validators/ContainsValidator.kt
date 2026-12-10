@@ -11,7 +11,7 @@ import org.kson.validation.ValidationMode
 internal class ContainsValidator(private val containsSchema: JsonSchema) : JsonArrayValidator() {
     override fun validateArray(node: KsonList, messageSink: MessageSink, sourceContext: SourceContext) {
         // a half-typed array may not contain the required element yet — incompleteness, not a contradiction
-        if (sourceContext.mode == ValidationMode.PARTIAL) return
+        if (sourceContext.mode == ValidationMode.PARTIAL || containsSchema.isNoSchema) return
         val foundMatchingElement = node.elements.any { element ->
             val containsMessageSink = MessageSink()
             containsSchema.validate(element, containsMessageSink)
