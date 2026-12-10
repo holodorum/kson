@@ -1,5 +1,13 @@
 package org.kson.schema
 
+import org.kson.schema.keywords.Annotation
+import org.kson.schema.keywords.Comment
+import org.kson.schema.keywords.Default
+import org.kson.schema.keywords.Defs
+import org.kson.schema.keywords.Description
+import org.kson.schema.keywords.Title
+import org.kson.schema.keywords.Type
+import org.kson.schema.keywords.toDisplayString
 import org.kson.parser.Coordinates
 import org.kson.parser.Location
 import org.kson.parser.LoggedMessage
@@ -124,7 +132,13 @@ class SchemaParserTest : JsonSchemaTest {
     @Test
     fun testParseSchemaWithComment() {
         val schema = assertValidObjectSchema($$"""'$comment': 'A comment on this schema'""")
-        assertEquals("A comment on this schema", schema.comment)
+        assertEquals("A comment on this schema", schema.keyword<Comment>()?.value)
+    }
+
+    @Test
+    fun testParseSchemaWithCommentReadsNoAnnotation() {
+        val schema = assertValidObjectSchema($$"""'$comment': 'A comment on this schema'""")
+        assertEquals(emptyList(), schema.keywords.filterIsInstance<Annotation>())
     }
 
     @Test
@@ -137,7 +151,7 @@ class SchemaParserTest : JsonSchemaTest {
             |type: object
             """.trimMargin()
         )
-        assertEquals("A **rich** comment on this schema.", schema.comment)
+        assertEquals("A **rich** comment on this schema.", schema.keyword<Comment>()?.value)
     }
 
     @Test
@@ -805,6 +819,36 @@ class SchemaParserTest : JsonSchemaTest {
         assertEquals(emptyList(), underAKeywordDraft7DoesNotKnow.messages)
         val underDefinitions = KsonCore.parseSchema("definitions: { a: { type: 5 } }")
         assertEquals(listOf(MessageType.SCHEMA_TYPE_TYPE_ERROR), underDefinitions.messages.map { it.message.type })
+    }
+
+    @Test
+    fun testTypeAnnotationsAndDefinitionsAreKeywords() {
+        val root = assertIs<JsonObjectSchema>(IndexedSchemaDocuments(SchemaDocument(assertNotNull(KsonCore.parseToAst("""
+            title: 'a title'
+            description: 'a description'
+            '${'$'}comment': 'a comment'
+            default: 7
+            definitions: { d: { title: defined } }
+            type: [integer, string]
+            minimum: 3
+        """.trimIndent()).ksonValue))).rootSchema)
+
+        assertEquals("a title", root.keyword<Title>()?.value)
+        assertEquals("a description", root.keyword<Description>()?.value)
+        assertEquals("a comment", root.keyword<Comment>()?.value)
+        assertEquals("7", root.keyword<Default>()?.value?.toDisplayString())
+        assertEquals(listOf("integer", "string"), root.keyword<Type>()?.allowedTypes)
+        val defined = assertNotNull(root.keyword<Defs>()).byName.getValue("d")
+        assertEquals("defined", assertIs<JsonObjectSchema>(defined).title)
+    }
+
+    @Test
+    fun testAFailedTypeStopsTheOtherKeywords() {
+        val schema = assertNotNull(KsonCore.parseSchema("{ type: string, minimum: 3, enum: [5] }").jsonSchema)
+        assertEquals(
+            listOf(MessageType.SCHEMA_VALUE_TYPE_MISMATCH),
+            validationMessages(schema, "1").map { it.message.type }
+        )
     }
 
     @Test

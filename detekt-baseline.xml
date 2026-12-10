@@ -8,7 +8,7 @@
     <ID>CyclomaticComplexMethod:KsonValue.kt$fun AstNode.toKsonValue(): KsonValue</ID>
     <ID>CyclomaticComplexMethod:Lexer.kt$Lexer$private fun scan()</ID>
     <ID>CyclomaticComplexMethod:TreeNavigation.kt$TreeNavigator$private fun processSingleToken( currentNodes: List&lt;N>, token: PointerParser.Tokens ): List&lt;N></ID>
-    <ID>CyclomaticComplexMethod:Type.kt$Type$fun validate(ksonValue: KsonValue, messageSink: MessageSink, propertyName: String?): Boolean</ID>
+    <ID>CyclomaticComplexMethod:Type.kt$Type$internal fun validate(ksonValue: KsonValue, messageSink: MessageSink, propertyName: String?): Boolean</ID>
     <ID>LongMethod:Formatter.kt$IndentFormatter$@Deprecated( "This formatter is no long a good general purpose formatter. " + "See the TODO in this class's doc for details" ) @Suppress("NestedBlockDepth") private fun indent(source: String, snippetNestingLevel: Int? = null): String</ID>
     <ID>LongMethod:FormatterTest.kt$FormatterTest$@Test fun testCompactFormattingStyleNestedStructures()</ID>
     <ID>LongMethod:FormatterTest.kt$FormatterTest$@Test fun testMultipleTrailingContent()</ID>
@@ -42,7 +42,6 @@
     <ID>LongMethod:SchemaDraft2020_12SuiteTest_unevaluatedProperties.kt$SchemaDraft2020_12SuiteTest_unevaluatedProperties$@Test fun jsonSchemaSuiteTest_99()</ID>
     <ID>LongMethod:SchemaDraft7SuiteTest_ref.kt$SchemaDraft7SuiteTest_ref$@Test fun jsonSchemaSuiteTest_30()</ID>
     <ID>LongMethod:SchemaDraft7SuiteTest_ref.kt$SchemaDraft7SuiteTest_ref$@Test fun jsonSchemaSuiteTest_31()</ID>
-    <ID>LongParameterList:JsonSchema.kt$JsonObjectSchema$( override val errors: List&lt;LoggedMessage>, val title: String?, val description: String?, val comment: String?, val default: KsonValue?, val definitions: Map&lt;KsonString, JsonSchema>?, private val typeValidator: Type?, override val keywords: List&lt;Keyword> )</ID>
     <ID>LoopWithTooManyJumpStatements:KsonStringValidator.kt$KsonStringValidator$while</ID>
     <ID>LoopWithTooManyJumpStatements:Parser.kt$Parser$while</ID>
     <ID>ReturnCount:SubParseableTest.kt$SubParseableTest$private fun findEmbeddedSRC(ksonValue: KsonValue): KsonString?</ID>

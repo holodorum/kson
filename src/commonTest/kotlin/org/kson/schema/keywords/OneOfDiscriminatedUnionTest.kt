@@ -218,8 +218,8 @@ class OneOfDiscriminatedUnionTest : JsonSchemaTest {
     }
 
     /**
-     * The real-world shape is `{ type: string, const: X }`; the sibling `type` parses into a separate
-     * validator, so the property still pins.
+     * The real-world shape is `{ type: string, const: X }`; `type` does not count against the lone
+     * `const`, so the property still pins.
      */
     @Test
     fun testOneOfDiscriminatorWithSiblingTypeSelectsMatchingBranch() {

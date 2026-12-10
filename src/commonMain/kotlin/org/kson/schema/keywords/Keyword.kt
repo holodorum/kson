@@ -5,18 +5,17 @@ import org.kson.validation.SourceContext
 import org.kson.value.*
 
 // schema todo capture file/location info from schema to link back to schema def?
-/** A keyword of a schema, which validates by what it holds */
+/** A keyword of a schema */
 sealed interface Keyword {
-    fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext)
-
-    // schema todo introspection on the execution interface: this asks a validator what it *declares*,
-    //   not whether a document passes.  It exists because a schema keeps only its compiled validators,
-    //   so callers must recover declarations by casting (see JsonObjectSchema.ownPinnedProperties).
-    //   If a third consumer needs that, give JsonObjectSchema a parsed declaration model instead and
-    //   drop this method.
-    /** The finite set of values this validator restricts its target to (const/enum), or null if it doesn't pin to a finite set. */
-    fun pinnedValues(): Set<KsonValue>? = null
+    /**
+     * Reports to [messageSink] where [ksonValue] is not what this keyword requires.  An annotation, `$comment` and
+     * `definitions` require nothing and report nothing.
+     */
+    fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) {}
 }
+
+/** The first of these keywords that is a [K], or null when none is */
+inline fun <reified K : Keyword> List<Keyword>.keyword(): K? = firstOrNull { it is K } as K?
 
 /**
  * This value as the object a keyword for objects validates, or null when it is none.  An embed block is validated

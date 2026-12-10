@@ -76,6 +76,7 @@ private class ObjectSchemaReader(
         reportNonStringId()
 
         val metadata = parseMetadata()
+        val title = metadata.title?.let(::Title)
         val typeValidator = parseTypeValidator()
 
         // Order here drives the order errors land in messageSink; preserve it.
@@ -126,9 +127,14 @@ private class ObjectSchemaReader(
 
         return JsonObjectSchema(
             messageSink.loggedMessages(),
-            metadata.title, metadata.description, metadata.comment,
-            metadata.default, metadata.definitions,
-            typeValidator, validators
+            listOfNotNull(
+                title,
+                metadata.description?.let(::Description),
+                metadata.comment?.let(::Comment),
+                metadata.default?.let(::Default),
+                metadata.definitions?.let(::Defs),
+                typeValidator
+            ) + validators
         )
     }
 
@@ -151,7 +157,7 @@ private class ObjectSchemaReader(
         refValidator.unresolvedRef?.let { SchemaParser.reportUnresolvedRef(it, messageSink) }
         return JsonObjectSchema(
             messageSink.loggedMessages(),
-            null, null, null, null, null, null, listOf(refValidator)
+            listOf(refValidator)
         )
     }
 
@@ -227,7 +233,7 @@ private class ObjectSchemaReader(
         val description: String?,
         val comment: String?,
         val default: KsonValue?,
-        val definitions: Map<KsonString, JsonSchema>?,
+        val definitions: Map<String, JsonSchema>?,
     )
 
     /**
@@ -249,9 +255,7 @@ private class ObjectSchemaReader(
         val default = schemaProperties["default"]
         val definitions = schemaProperties["definitions"]?.let { definitionsValue ->
             if (definitionsValue is KsonObject) {
-                definitionsValue.propertyMap.entries.associate { (name, value) ->
-                    value.propName to subschema("definitions", name)
-                }
+                definitionsValue.propertyLookup.keys.associateWith { subschema("definitions", it) }
             } else {
                 messageSink.error(definitionsValue.location, SCHEMA_OBJECT_REQUIRED.create("definitions"))
                 null
@@ -284,7 +288,7 @@ private class ObjectSchemaReader(
     private fun parseTypeValidator(): Type? {
         val typeValue = schemaProperties["type"] ?: return null
         return when (typeValue) {
-            is KsonString -> Type(typeValue.value)
+            is KsonString -> Type(listOf(typeValue.value))
             is KsonList -> {
                 val typeArrayEntries = ArrayList<String>()
                 for (element in typeValue.elements) {

@@ -13,13 +13,14 @@ import org.kson.validation.SourceContext
  *
  * @param properties the `properties` keyword of the same schema, if it has one
  * @param patternProperties the `patternProperties` keyword of the same schema, if it has one
- * @param schemaTitle the `title` of the same schema, which the error for a property that `false` disallows names
+ * @param title the `title` of the same schema, if it has one.  The error for a property that `false` disallows
+ *   names it.
  */
 internal class AdditionalProperties(
     val schema: JsonSchema,
     properties: Properties?,
     patternProperties: PatternProperties?,
-    private val schemaTitle: String?
+    private val title: String?
 ) : Applicator {
 
     private val namedProperties: List<String> = properties?.byName.orEmpty().keys.map { it.value }
@@ -40,7 +41,7 @@ internal class AdditionalProperties(
             additionalProperties.forEach { property ->
                 messageSink.error(
                     property.propName.location, MessageType.SCHEMA_ADDITIONAL_PROPERTIES_NOT_ALLOWED.create(
-                        property.propName.value, schemaTitle ?: "", allowedPropertiesString, allowedPatternsString
+                        property.propName.value, title ?: "", allowedPropertiesString, allowedPatternsString
                     )
                 )
             }

@@ -582,11 +582,19 @@ class PinsTest {
 
     @Test
     fun aRefTargetPinsByTheSameRuleAsAnInlineSchema() {
-        val typeIsNoValidator = unionWithKindRef("A: { type: string, const: circle }")
-        assertPinned(Pins.ofAll(typeIsNoValidator, kson("kind: circle")), branches = listOf(0))
+        val typeBesideConst = unionWithKindRef("A: { type: string, const: circle }")
+        assertPinned(Pins.ofAll(typeBesideConst, kson("kind: circle")), branches = listOf(0))
 
-        val twoValidators = unionWithKindRef("A: { enum: [circle], minLength: 1 }")
-        assertCandidates(Pins.ofAll(twoValidators, kson("kind: circle")), branches = listOf(0))
+        val twoAssertions = unionWithKindRef("A: { enum: [circle], minLength: 1 }")
+        assertCandidates(Pins.ofAll(twoAssertions, kson("kind: circle")), branches = listOf(0))
+    }
+
+    @Test
+    fun aConstStillPinsBesideKeywordsThatConstrainNothing() {
+        val besideAnnotations = unionWithKindRef(
+            "A: { title: Circle, description: round, default: circle, definitions: { d: {} }, const: circle }"
+        )
+        assertPinned(Pins.ofAll(besideAnnotations, kson("kind: circle")), branches = listOf(0))
     }
 
     @Test

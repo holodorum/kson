@@ -6,14 +6,8 @@ import org.kson.parser.LoggedMessage
 import org.kson.parser.MessageSink
 import org.kson.parser.NumberParser
 import org.kson.parser.messages.MessageType
-import org.kson.schema.keywords.AllOf
-import org.kson.schema.keywords.AnyOf
-import org.kson.schema.keywords.Keyword
-import org.kson.schema.keywords.OneOf
-import org.kson.schema.keywords.Properties
-import org.kson.schema.keywords.Ref
-import org.kson.schema.keywords.Required
-import org.kson.schema.keywords.Type
+import org.kson.schema.keywords.*
+import org.kson.schema.keywords.Enum
 import org.kson.validation.SourceContext
 import org.kson.validation.Validator
 
@@ -38,7 +32,10 @@ sealed interface JsonSchema: Validator {
    */
   val isNoSchema: Boolean
 
-  /** The keywords of this schema that validate, other than `type`, in the order validation applies them */
+  /**
+   * The keywords of this schema, in the order its draft reads them.  Validation applies `type` first and then, if the
+   * instance is of a type it allows, the others in this order.
+   */
   val keywords: List<Keyword>
 
   /**
@@ -78,19 +75,24 @@ internal fun JsonSchema.isValid(
  */
 internal class JsonObjectSchema(
     override val errors: List<LoggedMessage>,
-
-    val title: String?,
-    val description: String?,
-    val comment: String?,
-    val default: KsonValue?,
-    val definitions: Map<KsonString, JsonSchema>?,
-
-    private val typeValidator: Type?,
     override val keywords: List<Keyword>
 ) : JsonSchema {
 
+  /** The keyword of this schema that is a [K], or null when it has none */
+  inline fun <reified K : Keyword> keyword(): K? = keywords.keyword<K>()
+
+  val title: String? get() = keyword<Title>()?.value
+  val description: String? get() = keyword<Description>()?.value
+
   /** The `$ref` of this schema, then its only keyword: Draft 7 applies only the `$ref` of a schema that has one */
-  internal val ref: Ref? get() = keywords.singleOrNull() as? Ref
+  internal val ref: Ref? get() = keyword<Ref>()
+
+  /**
+   * The only keyword of this schema that constrains the instance, leaving `type` aside: its one assertion or
+   * applicator.  Null when it has none or several.
+   */
+  private val soleConstraint: Keyword? =
+    keywords.singleOrNull { (it is Assertion && it !is Type) || it is Applicator }
 
   override val isNoSchema: Boolean get() = ref?.unresolvedRef != null
 
@@ -100,8 +102,7 @@ internal class JsonObjectSchema(
 
   /** A description from the structure of a lone `$ref` or combinator, or `null` when too generic to name. */
   private fun synthesizeDescription(): String? {
-    val sole = keywords.singleOrNull() ?: return null
-    return when (sole) {
+    return when (val sole = soleConstraint) {
       is Ref -> sole.refShortName()
       is OneOf -> combinatorDescription("one of", sole.branches)
       is AnyOf -> combinatorDescription("any of", sole.branches)
@@ -141,8 +142,7 @@ internal class JsonObjectSchema(
       if (target is JsonObjectSchema && followedTargets.none { it === target }) {
         pending.add(target to followedTargets + target)
       }
-      schema.keywords.filterIsInstance<AllOf>()
-        .flatMap { allOf -> allOf.members.filterIsInstance<JsonObjectSchema>().filterNot { it.isNoSchema } }
+      schema.keyword<AllOf>()?.members.orEmpty().filterIsInstance<JsonObjectSchema>().filterNot { it.isNoSchema }
         .mapTo(pending) { it to followedTargets }
     }
     return sources
@@ -178,17 +178,21 @@ internal class JsonObjectSchema(
       (propertySchema as? JsonObjectSchema)?.pinnedValues()?.let { name.value to it }
     }.toMap()
 
-  /** The values this schema's lone validator restricts its target to, or `null` if it doesn't pin. */
-  internal fun pinnedValues(): Set<KsonValue>? = keywords.singleOrNull()?.pinnedValues()
+  /**
+   * The values the instance is restricted to when `const` or `enum` is this schema's [soleConstraint], or a `$ref`
+   * to such a schema is.  Null when it is restricted to no such set.
+   */
+  internal fun pinnedValues(): Set<KsonValue>? = when (val sole = soleConstraint) {
+    is Const -> setOf(sole.value)
+    is Enum -> sole.values.toSet()
+    is Ref -> (sole.chainEnd() as? JsonObjectSchema)?.pinnedValues()
+    else -> null
+  }
 
   private fun ownRequiredProperties(): Set<String> =
-    keywords.filterIsInstance<Required>()
-      .firstOrNull()
-      ?.required
-      ?.mapTo(mutableSetOf()) { it.value } ?: emptySet()
+    keyword<Required>()?.required?.mapTo(mutableSetOf()) { it.value } ?: emptySet()
 
-  private fun ownPropertySchemas(): Map<KsonString, JsonSchema> =
-    keywords.filterIsInstance<Properties>().firstOrNull()?.byName ?: emptyMap()
+  private fun ownPropertySchemas(): Map<KsonString, JsonSchema> = keyword<Properties>()?.byName ?: emptyMap()
 
   override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) =
     validate(ksonValue, messageSink, sourceContext, propertyName = null)
@@ -199,15 +203,14 @@ internal class JsonObjectSchema(
     sourceContext: SourceContext,
     propertyName: String?
   ) {
-    if (typeValidator != null) {
-      if (!typeValidator.validate(ksonValue, messageSink, propertyName)) {
-        // the wrong type: nothing else can meaningfully be checked
-        return
-      }
+    val type = keyword<Type>()
+    if (type != null && !type.validate(ksonValue, messageSink, propertyName)) {
+      // the wrong type: nothing else can meaningfully be checked
+      return
     }
 
-    keywords.forEach { validator ->
-      validator.validate(ksonValue, messageSink, sourceContext)
+    keywords.forEach { keyword ->
+      if (keyword !== type) keyword.validate(ksonValue, messageSink, sourceContext)
     }
   }
 }
