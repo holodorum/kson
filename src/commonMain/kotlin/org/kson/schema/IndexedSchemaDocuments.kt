@@ -107,7 +107,7 @@ class IndexedSchemaDocuments(
     /** The retrieval URIs of referenced documents that were not supplied */
     val missingDocumentUris: List<UriReference>
         get() = schemas.mapNotNull { (place, schema) ->
-            val ref = keywordsOf(schema)[$$"$ref"] as? KsonString ?: return@mapNotNull null
+            val ref = Draft7.keywordsOf(schema)[$$"$ref"] as? KsonString ?: return@mapNotNull null
             val refUri = baseUriOf(place).resolve(ref.value)
             refUri.withoutFragment().takeIf {
                 it.toString().isNotEmpty() && schemaIdentifiedBy(refUri) == null && schemaIdentifiedBy(it) == null
@@ -235,7 +235,8 @@ class IndexedSchemaDocuments(
             unread += place
             awaitingEnclosingSchema.remove(place)?.let(unread::addAll)
             for (enclosing in enclosingPlaces(place)) {
-                if (enclosing !in schemas && keywordsOf(checkNotNull(valueAt(enclosing)))[$$"$id"] is KsonString) {
+                if (enclosing in schemas) continue
+                if (Draft7.keywordsOf(checkNotNull(valueAt(enclosing)))[$$"$id"] is KsonString) {
                     awaitingEnclosingSchema.getOrPut(enclosing, ::mutableListOf) += place
                 }
             }
@@ -243,7 +244,7 @@ class IndexedSchemaDocuments(
 
         private fun read(schema: SchemaPlace) {
             val value = schemas.getValue(schema)
-            val keywords = keywordsOf(value)
+            val keywords = Draft7.keywordsOf(value)
             val baseUri = baseUriOf(schema)
             if (keywords[$$"$id"] is KsonString) identifyById(schema, baseUri.withIdOf(value))
             (keywords[$$"$ref"] as? KsonString)?.let { follow(schema, baseUri.resolve(it.value)) }
@@ -291,13 +292,6 @@ private fun pathTo(target: KsonValue, from: KsonValue): List<String>? = when {
 private val SchemaDocument.initialBaseUri: UriReference
     get() = retrievalUri?.withoutFragment() ?: UriReference.parse("")
 
-/** The keywords of [schema] that apply: a string `$ref` alone, as Draft 7 ignores the keywords beside it */
-private fun keywordsOf(schema: KsonValue): Map<String, KsonValue> {
-    val keywords = (schema as? KsonObject)?.propertyLookup.orEmpty()
-    val ref = keywords[$$"$ref"]
-    return if (ref is KsonString) mapOf($$"$ref" to ref) else keywords
-}
-
 /**
  * The schema at the end of [path] with the base URI it is read under, or this schema when [path] is empty.  Each value
  * in [path] sits directly inside the one before it, the first directly inside this schema.
@@ -311,7 +305,7 @@ fun ResolvedRef.descend(path: List<KsonValue>): ResolvedRef = path.fold(this) { 
  * URI, or this URI when [schema] has no `$id` that applies
  */
 fun UriReference.withIdOf(schema: KsonValue): UriReference {
-    val id = keywordsOf(schema)[$$"$id"] as? KsonString ?: return this
+    val id = Draft7.keywordsOf(schema)[$$"$id"] as? KsonString ?: return this
     return resolve(id.value).withoutEmptyFragment()
 }
 

@@ -569,26 +569,28 @@ class IndexedSchemaDocumentsTest {
 
     @Test
     fun indexesAPointerTargetWithinTheDeepestSchemaSharingAnId() {
-        // `s1` is read before the deeper `s2`, whichever key comes first
-        val definitions = $$"""
-            definitions: {
-              s1: { '$id': 'http://x.test/shared.json' }
-              a: {
-                definitions: {
-                  s2: { '$id': 'http://x.test/shared.json', extension: { t: { '$ref': 'dep.json' } } }
+        // `s1` is read before the deeper `s2`.  Under `definitions`, read before `allOf`, the pointer into shared.json
+        // is first followed once `s1` has that id, and finds nothing in `s1`; under `dependencies`, read after
+        // `allOf`, it is first followed before any schema has the id.  Either way it finds `t` only once `s2`, the
+        // deepest, has the id.
+        for (keyword in listOf("definitions", "dependencies")) {
+            val root = value($$"""
+                allOf: [{ '$ref': 'http://x.test/shared.json#/extension/t' }]
+                $$keyword: {
+                  s1: { '$id': 'http://x.test/shared.json' }
+                  a: {
+                    definitions: {
+                      s2: { '$id': 'http://x.test/shared.json', extension: { t: { '$ref': 'dep.json' } } }
+                    }
+                  }
                 }
-              }
-            }
-        """.trimIndent()
-        val allOf = $$"""allOf: [{ '$ref': 'http://x.test/shared.json#/extension/t' }]"""
-        for (keys in listOf(listOf(definitions, allOf), listOf(allOf, definitions))) {
-            val root = value(keys.joinToString("\n"))
+            """.trimIndent())
             val indexedDocuments = IndexedSchemaDocuments(SchemaDocument(root, UriReference.parse("file:///root.json")))
 
             assertEquals(
                 listOf(UriReference.parse("http://x.test/dep.json")),
                 indexedDocuments.missingDocumentUris,
-                "keys in order ${root.propertyLookup.keys}"
+                "`s1` and `s2` under $keyword"
             )
         }
     }
@@ -596,33 +598,30 @@ class IndexedSchemaDocumentsTest {
     @Test
     fun indexesAPointerTargetWithinTheSchemaASharedIdFallsBackTo() {
         // `a` is read under root.json before `hook` makes `e` a schema, so s.json identifies `a`, deeper than `b`,
-        // until `a` is read again under `e`'s `$id` and the pointer into s.json finds `t` in `b`
-        val allOf = $$"""
-            allOf: [
-              { '$ref': '#/extension/e/a' },
-              { '$ref': 'file:///s.json#/extension/t' },
-              { '$ref': '#/extension/hook' }
-            ]
-        """.trimIndent()
-        val definitions = $$"""
-            definitions: {
-              b: { '$id': 'file:///s.json', extension: { t: { '$ref': 'dep.json' } } }
-            }
-        """.trimIndent()
-        val extension = $$"""
-            extension: {
-              hook: { '$ref': '#/extension/e' }
-              e: { '$id': 'http://e.test/', a: { '$id': 's.json' } }
-            }
-        """.trimIndent()
-        for (keys in listOf(listOf(allOf, definitions, extension), listOf(definitions, allOf, extension))) {
-            val root = value(keys.joinToString("\n"))
+        // until `a` is read again under `e`'s `$id`.  Under `definitions`, read before `allOf`, `b` has s.json before
+        // `a` and the pointer into s.json finds `t` in `b` at once; under `dependencies`, read after `allOf`, it finds
+        // `t` only once s.json falls back to `b`.
+        for (keyword in listOf("definitions", "dependencies")) {
+            val root = value($$"""
+                allOf: [
+                  { '$ref': '#/extension/e/a' },
+                  { '$ref': 'file:///s.json#/extension/t' },
+                  { '$ref': '#/extension/hook' }
+                ]
+                $$keyword: {
+                  b: { '$id': 'file:///s.json', extension: { t: { '$ref': 'dep.json' } } }
+                }
+                extension: {
+                  hook: { '$ref': '#/extension/e' }
+                  e: { '$id': 'http://e.test/', a: { '$id': 's.json' } }
+                }
+            """.trimIndent())
             val indexedDocuments = IndexedSchemaDocuments(SchemaDocument(root, UriReference.parse("file:///root.json")))
 
             assertEquals(
                 listOf(UriReference.parse("file:///dep.json")),
                 indexedDocuments.missingDocumentUris,
-                "keys in order ${root.propertyLookup.keys}"
+                "`b` under $keyword"
             )
         }
     }
@@ -630,35 +629,30 @@ class IndexedSchemaDocumentsTest {
     @Test
     fun readsAPointerRefAgainWhenTheSchemaItNamesMovesToAnotherUri() {
         // `a` is deeper than `b`, so it takes s.json until `e`'s `$id`, found late through `hook2`, moves it away.
-        // With `definitions` read before `allOf`, the pointer into s.json finds `t` in `b` before `a` takes s.json;
-        // with `allOf` read first, it finds `t` only when read again once `a` has moved away.
-        val allOf = $$"""
-            allOf: [
-              { '$ref': '#/extension/e/x/y/a' },
-              { '$ref': 'file:///s.json#/extension/t' },
-              { '$ref': '#/extension/hook2' }
-            ]
-        """.trimIndent()
-        val definitions = $$"""
-            definitions: {
-              b: { '$id': 'file:///s.json', extension: { t: { '$ref': 'dep.json' } } }
-            }
-        """.trimIndent()
-        val extension = $$"""
-            extension: {
-              hook2: { '$ref': '#/extension/hook' }
-              hook: { '$ref': '#/extension/e' }
-              e: { '$id': 'http://e.test/', x: { y: { a: { '$id': 's.json' } } } }
-            }
-        """.trimIndent()
-        for (keys in listOf(listOf(allOf, definitions, extension), listOf(definitions, allOf, extension))) {
-            val root = value(keys.joinToString("\n"))
+        // Under `definitions`, read before `allOf`, the pointer into s.json finds `t` in `b` before `a` takes s.json;
+        // under `dependencies`, read after `allOf`, it finds `t` only when read again once `a` has moved away.
+        for (keyword in listOf("definitions", "dependencies")) {
+            val root = value($$"""
+                allOf: [
+                  { '$ref': '#/extension/e/x/y/a' },
+                  { '$ref': 'file:///s.json#/extension/t' },
+                  { '$ref': '#/extension/hook2' }
+                ]
+                $$keyword: {
+                  b: { '$id': 'file:///s.json', extension: { t: { '$ref': 'dep.json' } } }
+                }
+                extension: {
+                  hook2: { '$ref': '#/extension/hook' }
+                  hook: { '$ref': '#/extension/e' }
+                  e: { '$id': 'http://e.test/', x: { y: { a: { '$id': 's.json' } } } }
+                }
+            """.trimIndent())
             val indexedDocuments = IndexedSchemaDocuments(SchemaDocument(root, UriReference.parse("file:///root.json")))
 
             assertEquals(
                 listOf(UriReference.parse("file:///dep.json")),
                 indexedDocuments.missingDocumentUris,
-                "keys in order ${root.propertyLookup.keys}"
+                "`b` under $keyword"
             )
         }
     }

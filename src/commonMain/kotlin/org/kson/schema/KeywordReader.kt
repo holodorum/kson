@@ -7,7 +7,6 @@ import org.kson.parser.messages.Message
 import org.kson.schema.keywords.Keyword
 import org.kson.schema.keywords.Ref
 import org.kson.uri.UriReference
-import org.kson.value.KsonObject
 import org.kson.value.KsonString
 import org.kson.value.KsonValue
 
@@ -29,16 +28,16 @@ internal fun interface KeywordReader {
 }
 
 /**
- * The reading of the schema object [schemaObject] at [place], under [baseUri].  It gives a [KeywordReader] the
- * values of the schema object, the schemas below it and the [keywords] read before it, and collects the [errors].
+ * The reading of [properties], properties of the schema object at [place], under [baseUri].  It gives a
+ * [KeywordReader] the values of [properties], the schemas below them and the [keywords] read before it, and collects
+ * the [errors].
  */
 internal class SchemaReading(
     private val place: SchemaPlace,
-    schemaObject: KsonObject,
+    private val properties: Map<String, KsonValue>,
     private val baseUri: UriReference,
     private val indexedDocuments: IndexedSchemaDocuments
 ) {
-    private val properties = schemaObject.propertyLookup
     private val messageSink = MessageSink()
     private val keywordsRead = mutableListOf<Keyword>()
 
@@ -51,7 +50,7 @@ internal class SchemaReading(
     /** What the readers found wrong, and what was found wrong in the subschemas they read, in reading order */
     val errors: List<LoggedMessage> get() = messageSink.loggedMessages()
 
-    /** The value of the property [name] of the schema object, or null when it has none */
+    /** The value of the property [name] among [properties], or null when there is none */
     operator fun get(name: String): KsonValue? = properties[name]
 
     operator fun contains(name: String): Boolean = name in properties

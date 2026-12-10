@@ -18,28 +18,33 @@ class Draft7Test {
         val undeclared = KeywordReader { reading -> listOf(Not(reading.subschema("not"))) }
         val schema = value("not: {}") as KsonObject
         val indexedDocuments = IndexedSchemaDocuments(SchemaDocument(schema))
-        val reading = SchemaReading(indexedDocuments.rootPlace, schema, indexedDocuments.rootBaseUri, indexedDocuments)
+        val reading = SchemaReading(
+            indexedDocuments.rootPlace,
+            schema.propertyLookup,
+            indexedDocuments.rootBaseUri,
+            indexedDocuments
+        )
 
         assertFailsWith<IllegalStateException> { reading.read(listOf(undeclared)) }
     }
 
     @Test
-    fun subschemaPathsComeInTheOrderOfTheSchemasKeywords() {
+    fun theValuesUnderEachSubschemaKeywordAreSubschemas() {
         assertEquals(
-            listOf("not", "items", "allOf/0", "allOf/1", "properties/b", "properties/a", "if"),
-            paths("{ not: {}, items: {}, allOf: [{}, {}], properties: { b: {}, a: {} }, if: {} }")
+            setOf("not", "items", "allOf/0", "allOf/1", "properties/b", "properties/a", "if"),
+            paths("{ not: {}, items: {}, allOf: [{}, {}], properties: { b: {}, a: {} }, if: {} }").toSet()
         )
         assertEquals(
-            listOf("definitions/d", "additionalProperties", "contains", "propertyNames"),
-            paths("{ definitions: { d: {} }, additionalProperties: {}, contains: {}, propertyNames: {} }")
+            setOf("definitions/d", "additionalProperties", "contains", "propertyNames"),
+            paths("{ definitions: { d: {} }, additionalProperties: {}, contains: {}, propertyNames: {} }").toSet()
         )
     }
 
     @Test
     fun aValueUnderASubschemaKeywordIsASubschemaEvenWhereNoKeywordIsReadFromIt() {
         assertEquals(
-            listOf("then", "else", "additionalItems", "patternProperties/*", "not"),
-            paths("{ then: {}, else: {}, additionalItems: {}, patternProperties: { '*': {} }, not: 42 }")
+            setOf("then", "else", "additionalItems", "patternProperties/*", "not"),
+            paths("{ then: {}, else: {}, additionalItems: {}, patternProperties: { '*': {} }, not: 42 }").toSet()
         )
     }
 
@@ -52,5 +57,17 @@ class Draft7Test {
     fun aSchemaWithAStringRefHasNoSubschemas() {
         assertEquals(emptyList(), paths($$"{ '$ref': '#', properties: { a: {} } }"))
         assertEquals(listOf("properties/a"), paths($$"{ '$ref': 42, properties: { a: {} } }"))
+    }
+
+    @Test
+    fun aStringRefIsTheOnlyPropertyThatApplies() {
+        val withAStringRef = value($$"{ '$id': 'a.json', '$ref': '#', title: t }") as KsonObject
+        val ref = withAStringRef.propertyLookup.getValue($$"$ref")
+        assertEquals(mapOf($$"$ref" to ref), Draft7.keywordsOf(withAStringRef))
+
+        val withAnotherRef = value($$"{ '$id': 'a.json', '$ref': 42, title: t }") as KsonObject
+        assertEquals(withAnotherRef.propertyLookup, Draft7.keywordsOf(withAnotherRef))
+
+        assertEquals(emptyMap(), Draft7.keywordsOf(value("42")))
     }
 }

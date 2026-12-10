@@ -28,7 +28,7 @@ internal object SchemaParser {
         val baseUri = indexedDocuments.baseUriOf(place)
         return when (value) {
             is KsonBoolean -> JsonBooleanSchema(value.value)
-            is KsonObject -> Draft7.read(SchemaReading(place, value, baseUri, indexedDocuments))
+            is KsonObject -> Draft7.read(place, value, baseUri, indexedDocuments)
             else -> MalformedSchema(value)
         }
     }

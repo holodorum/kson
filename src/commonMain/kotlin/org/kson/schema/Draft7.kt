@@ -3,6 +3,7 @@ package org.kson.schema
 import org.kson.parser.messages.MessageType.*
 import org.kson.schema.keywords.*
 import org.kson.schema.keywords.Enum
+import org.kson.uri.UriReference
 import org.kson.value.*
 
 /** JSON Schema Draft 7: how its spelling of a schema object becomes keywords */
@@ -13,6 +14,7 @@ internal object Draft7 {
      * order in which the errors in a schema are reported; and a reader may use the keywords read before it.
      */
     private val readers: List<KeywordReader> = listOf(
+        KeywordReader(::readRef),
         KeywordReader(::reportNonStringId),
         KeywordReader(::readTitle),
         stringOrEmbedBlock("description", ::Description),
@@ -51,31 +53,37 @@ internal object Draft7 {
     )
 
     /**
-     * The schema that [reading] reads.  A string `$ref` is the only keyword of its schema: Draft 7 ignores the
-     * keywords beside it, so they are not read.
+     * The properties of [schema] that apply: a string `$ref` alone, as Draft 7 ignores the keywords beside it, or
+     * else all of them.  A value that is no object has none.
      */
-    fun read(reading: SchemaReading): JsonObjectSchema {
-        val keywords = when (val ref = reading[$$"$ref"]) {
-            is KsonString -> listOf(reading.ref(ref))
-            null -> reading.read(readers)
-            else -> {
-                reading.error(ref.location, SCHEMA_STRING_REQUIRED.create($$"$ref"))
-                reading.read(readers)
-            }
-        }
-        return JsonObjectSchema(reading.errors, keywords)
+    fun keywordsOf(schema: KsonValue): Map<String, KsonValue> {
+        val properties = (schema as? KsonObject)?.propertyLookup.orEmpty()
+        val ref = properties[$$"$ref"]
+        return if (ref is KsonString) mapOf($$"$ref" to ref) else properties
     }
 
     /**
-     * The JSON Pointer tokens from [schema] to each of its subschemas, in the order [schema] gives their keywords.
-     * A schema with a string `$ref` has none, as Draft 7 ignores the keywords beside it.  A value that is not an
-     * object has none either.
+     * The schema read from [schemaObject], the value at [place] among [indexedDocuments], under [baseUri].  Its
+     * keywords are read from the properties that apply ([keywordsOf]).
+     */
+    fun read(
+        place: SchemaPlace,
+        schemaObject: KsonObject,
+        baseUri: UriReference,
+        indexedDocuments: IndexedSchemaDocuments
+    ): JsonObjectSchema {
+        val reading = SchemaReading(place, keywordsOf(schemaObject), baseUri, indexedDocuments)
+        reading.read(readers)
+        return JsonObjectSchema(reading.errors, reading.keywords)
+    }
+
+    /**
+     * The JSON Pointer tokens from [schema] to each of its subschemas, under the properties that apply
+     * ([keywordsOf]).  A schema with a string `$ref` has none, and neither has a value that is no object.
      */
     fun subschemaPaths(schema: KsonValue): List<List<String>> {
-        if (schema !is KsonObject || schema.propertyLookup[$$"$ref"] is KsonString) return emptyList()
-        val properties = schema.propertyLookup
-        val keywordOrder = properties.keys.withIndex().associate { (index, name) -> name to index }
-        return readers.flatMap { it.subschemaPaths(properties) }.sortedBy { keywordOrder.getValue(it.first()) }
+        val properties = keywordsOf(schema)
+        return readers.flatMap { it.subschemaPaths(properties) }
     }
 
     /** Reads [name], whose value must be a number */
@@ -160,6 +168,16 @@ internal object Draft7 {
                 emptyList()
             }
         }
+    }
+
+    /** `$ref` must be a string, which then is the only property that applies ([keywordsOf]) */
+    private fun readRef(reading: SchemaReading): List<Keyword> {
+        val ref = reading[$$"$ref"] ?: return emptyList()
+        if (ref !is KsonString) {
+            reading.error(ref.location, SCHEMA_STRING_REQUIRED.create($$"$ref"))
+            return emptyList()
+        }
+        return listOf(reading.ref(ref))
     }
 
     /** `$id` gives no keyword: the index has read it already.  One that is no string is an error. */
