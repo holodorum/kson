@@ -54,7 +54,7 @@ internal object Draft7 : Draft() {
 
     override val metaSchemas: List<SchemaDocument> = listOf(SchemaDocument(KsonDraft7MetaSchema.value, uri))
 
-    /** Draft 7 ignores the keywords beside a `$ref` */
+    /** Draft 7 ignores the keywords adjacent to a `$ref` */
     override fun propertiesThatApply(properties: Map<String, KsonValue>): Map<String, KsonValue> {
         val ref = properties[$$"$ref"]
         return if (ref is KsonString) mapOf($$"$ref" to ref) else properties

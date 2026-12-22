@@ -13,7 +13,6 @@ internal class Then(val schema: JsonSchema) : Applicator {
         val applies = when (adjacentIf.outcome(ksonValue, context.sourceContext)) {
             If.Outcome.VALID -> true
             If.Outcome.INVALID -> false
-            // full validation would apply the `else`, so `then` applies only if the `else` rejects the instance
             If.Outcome.INCOMPLETE ->
                 context.adjacent<Else>()?.schema?.isValid(ksonValue, MessageSink(), context.sourceContext) == false
         }

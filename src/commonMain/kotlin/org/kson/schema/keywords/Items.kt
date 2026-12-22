@@ -15,7 +15,7 @@ internal class Items(val schema: JsonSchema) : Applicator {
         val node = ksonValue as? KsonList ?: return
         val prefixItems = context.adjacent<PrefixItems>()
         if (prefixItems != null) {
-            prefixItems.validateItemsAfter(node, schema, messageSink, context)
+            validateItemsAfterPrefix(node, prefixItems, schema, messageSink, context)
         } else {
             node.elements.forEach { schema.validate(it, messageSink, context.sourceContext) }
         }

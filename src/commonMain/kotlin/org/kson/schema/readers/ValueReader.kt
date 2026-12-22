@@ -1,10 +1,11 @@
 package org.kson.schema.readers
 
 import org.kson.parser.messages.MessageType.*
+import org.kson.schema.Draft
 import org.kson.schema.JsonSchema
+import org.kson.schema.Reference
 import org.kson.schema.Subschema
 import org.kson.schema.asSchemaInteger
-import org.kson.schema.keywords.Reference
 import org.kson.value.*
 
 /**
@@ -12,6 +13,9 @@ import org.kson.value.*
  *
  * Some readers are ready to use, such as [string] and [schema].  Others are built from readers: `list(schema)` reads a
  * list of schemas, and `list(schema).into(::AllOf)` makes a keyword of it.
+ *
+ * A reader must read every schema in its value, whatever else is wrong with the value and whether or not those schemas
+ * are broken: a [Draft] locates the subschemas of a schema by running the readers of its keywords.
  */
 internal typealias ValueReader<T> = (LocatedValue) -> T?
 
@@ -67,15 +71,18 @@ internal val regex: ValueReader<Regex> = { located ->
 internal val schema: ValueReader<JsonSchema> = { located -> located.schemaOrError() as? JsonSchema }
 
 /**
- * Reads a schema, or gives the error in its place if the value is too broken to be one.  `properties` still names a
- * property whose schema is broken, and `prefixItems` still counts an item whose schema is.
+ * Reads a schema, or gives the error in its place if the value is too broken to be one.  A list or object of these
+ * keeps an entry for a broken schema, where one of [schema]s leaves it out.
  */
 internal val schemaOrError: ValueReader<Subschema> = { located -> located.schemaOrError() }
 
-/** Reads a string as a reference to a schema, whether or not it names one */
+/**
+ * Reads a string as a reference to a schema.  Gives null for one that names no schema, without reporting it: the
+ * [Draft] reports it, since the object it is in cannot be loaded.
+ */
 internal val reference: ValueReader<Reference> = { located ->
-    (located.value as? KsonString)?.let { Reference(it, located.schemaNamedBy(it.value)) }
-        ?: located.report { keyword -> SCHEMA_STRING_REQUIRED.create(keyword) }
+    if (located.value is KsonString) located.reference()
+    else located.report { keyword -> SCHEMA_STRING_REQUIRED.create(keyword) }
 }
 
 /** Reads a list, leaving out the elements [element] cannot read.  Reports any other value with [error]. */

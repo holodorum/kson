@@ -9,7 +9,6 @@ import org.kson.value.KsonValue
 internal class Else(val schema: JsonSchema) : Applicator {
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, context: ValidationContext) {
         val adjacentIf = context.adjacent<If>() ?: return
-        // when the outcome is incomplete, either this accepts the instance or `then` applies instead
         if (adjacentIf.outcome(ksonValue, context.sourceContext) != If.Outcome.INVALID) return
         schema.validate(ksonValue, messageSink, context.sourceContext)
     }

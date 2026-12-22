@@ -2,9 +2,11 @@ package org.kson.schema.readers
 
 import org.kson.parser.MessageSink
 import org.kson.parser.messages.Message
+import org.kson.schema.Reference
 import org.kson.schema.SchemaLookup
 import org.kson.schema.Subschema
 import org.kson.schema.SchemaResolution
+import org.kson.value.KsonString
 import org.kson.value.KsonValue
 import org.kson.value.navigation.json_pointer.ReferenceToken
 
@@ -13,7 +15,7 @@ import org.kson.value.navigation.json_pointer.ReferenceToken
  *
  * @param path the path to this value from the schema object that has it, which starts with the name of a keyword
  * @param messageSink receives what is wrong with this value
- * @param lookup finds the schemas at paths from that schema object, and the ones its references name
+ * @param lookup finds the schemas below that schema object, and the ones its references name
  */
 internal class LocatedValue(
     val value: KsonValue,
@@ -33,8 +35,10 @@ internal class LocatedValue(
         schema.errors.forEach { messageSink.error(it.location, it.message) }
     }
 
-    /** Finds the schema that [ref] names, where [ref] is this value */
-    fun schemaNamedBy(ref: String): SchemaResolution = lookup.schemaNamedBy(ref)
+    /** This value as a reference to a schema, or null if it is not a string or names no schema */
+    fun reference(): Reference? = (value as? KsonString)?.let { ref ->
+        (lookup.schemaNamedBy(ref.value) as? SchemaResolution.Found)?.let { Reference(ref, it.target) }
+    }
 
     /** Reports this value with [error], and gives null for a reader to give in turn */
     fun report(error: ErrorMessage): Nothing? {

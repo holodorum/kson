@@ -22,6 +22,9 @@ class If internal constructor(val condition: JsonSchema) : Applicator {
         /**
          * Valid so far, but not under full validation: `{required: [kind]}` accepts a value without `kind` only while
          * validation is partial.  This is KSON's addition, since JSON Schema has no partial validation.
+         *
+         * The [Else] applies, as under full validation, if it accepts the instance or is missing.  Otherwise the [Then]
+         * does.  An [Else] that accepts the instance has nothing to report, so only the [Then] has work to do here.
          */
         INCOMPLETE
     }

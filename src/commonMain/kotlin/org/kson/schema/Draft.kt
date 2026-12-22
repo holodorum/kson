@@ -2,7 +2,6 @@ package org.kson.schema
 
 import org.kson.parser.MessageSink
 import org.kson.schema.keywords.Keyword
-import org.kson.schema.keywords.Ref
 import org.kson.schema.readers.LocatedValue
 import org.kson.schema.readers.ValueReader
 import org.kson.uri.UriReference
@@ -35,14 +34,9 @@ internal abstract class Draft {
 
             override val ref: KsonString? = properties[$$"$ref"] as? KsonString
 
-            /** The paths that reading the keywords asks for a subschema at */
+            // a `$ref` can name an `$id` anywhere in the document, so every subschema is located before any is read
             override val subschemaPaths: List<List<ReferenceToken>>
-                get() = buildList {
-                    readKeywords(properties, MessageSink(), object : SchemaLookup {
-                        override fun subschema(path: List<ReferenceToken>) = JsonBooleanSchema(true).also { add(path) }
-                        override fun schemaNamedBy(ref: String) = SchemaResolution.Failed(RefResolution.NotFound)
-                    })
-                }
+                get() = SubschemaPathRecorder().also { readKeywords(properties, MessageSink(), it) }.paths
         }
     }
 
@@ -54,11 +48,17 @@ internal abstract class Draft {
     }
 
     private fun readObject(properties: Map<String, KsonValue>, lookup: SchemaLookup): Subschema {
+        // a `$ref` applies the schema it names, so an object whose `$ref` names none cannot be loaded as a schema
+        danglingRef(properties, lookup)?.let { return it }
         val messageSink = MessageSink()
         val keywords = readKeywords(properties, messageSink, lookup)
-        // nothing says what a schema means if its `$ref` names nothing, so it is not a schema
-        return keywords.firstNotNullOfOrNull { (it as? Ref)?.danglingRef }
-            ?: JsonObjectSchema(messageSink.loggedMessages(), keywords)
+        return JsonObjectSchema(messageSink.loggedMessages(), keywords)
+    }
+
+    private fun danglingRef(properties: Map<String, KsonValue>, lookup: SchemaLookup): NotASchema.DanglingRef? {
+        val ref = properties[$$"$ref"] as? KsonString ?: return null
+        val resolution = lookup.schemaNamedBy(ref.value) as? SchemaResolution.Failed ?: return null
+        return NotASchema.DanglingRef(ref, resolution.failure)
     }
 
     private fun readKeywords(
@@ -68,6 +68,21 @@ internal abstract class Draft {
     ): List<Keyword> = keywords.mapNotNull { (name, read) ->
         properties[name]?.let { read(LocatedValue(it, listOf(ReferenceToken(name)), messageSink, lookup)) }
     }
+}
+
+/**
+ * Finds out where the subschemas of a schema object are.  Reading the object's keywords with this lookup records the
+ * path of each subschema a reader asks for in [paths].  The reader gets a placeholder, not the real subschema.
+ */
+private class SubschemaPathRecorder : SchemaLookup {
+    val paths = mutableListOf<List<ReferenceToken>>()
+
+    override fun subschema(path: List<ReferenceToken>): Subschema {
+        paths += path
+        return JsonBooleanSchema(true)
+    }
+
+    override fun schemaNamedBy(ref: String) = SchemaResolution.Failed(RefResolution.NotFound)
 }
 
 /** A value in a schema document, with the `$id`, `$ref` and subschema paths that apply to it in a draft */

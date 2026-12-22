@@ -13,6 +13,7 @@ import org.kson.value.KsonValue
 internal class AdditionalItems(val schema: JsonSchema) : Applicator {
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, context: ValidationContext) {
         val node = ksonValue as? KsonList ?: return
-        context.adjacent<PrefixItems>()?.validateItemsAfter(node, schema, messageSink, context)
+        val prefixItems = context.adjacent<PrefixItems>() ?: return
+        validateItemsAfterPrefix(node, prefixItems, schema, messageSink, context)
     }
 }

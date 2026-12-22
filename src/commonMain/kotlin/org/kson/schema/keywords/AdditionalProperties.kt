@@ -27,8 +27,12 @@ internal class AdditionalProperties(val schema: JsonSchema) : Applicator {
             val allowedPatternsString = patternProperties?.patterns.orEmpty().joinToString(" or ") { "'${it.pattern}'" }
             additionalProperties.forEach { property ->
                 messageSink.error(
-                    property.propName.location, MessageType.SCHEMA_ADDITIONAL_PROPERTIES_NOT_ALLOWED.create(
-                        property.propName.value, context.adjacent<Title>()?.value ?: "", allowedPropertiesString, allowedPatternsString
+                    property.propName.location,
+                    MessageType.SCHEMA_ADDITIONAL_PROPERTIES_NOT_ALLOWED.create(
+                        property.propName.value,
+                        context.adjacent<Title>()?.value ?: "",
+                        allowedPropertiesString,
+                        allowedPatternsString
                     )
                 )
             }
