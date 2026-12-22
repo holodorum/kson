@@ -9,34 +9,26 @@ import org.kson.schema.JsonSchema
 import org.kson.schema.descriptionWithDefault
 
 /**
- * The `additionalProperties` keyword: [schema] applies to each property that [properties] does not name and
- * [patternProperties] does not match.  Its error for a property that `false` disallows names [title].
+ * The `additionalProperties` keyword: [schema] applies to each property that the adjacent [Properties] does not name and
+ * the adjacent [PatternProperties] does not match.  Its error for a property that `false` disallows names the adjacent
+ * [Title].
  */
-internal class AdditionalProperties(
-    val schema: JsonSchema,
-    properties: Properties?,
-    patternProperties: PatternProperties?,
-    private val title: String?
-) : Applicator {
-
-    private val namedProperties: List<String> = properties?.byName.orEmpty().keys.map { it.value }
-    private val namedPropertySet: Set<String> = namedProperties.toSet()
-    private val patterns: List<Regex> = patternProperties?.byPattern.orEmpty().map { it.first }
-
-    private fun isAdditional(propertyName: String): Boolean =
-        propertyName !in namedPropertySet && patterns.none { it.containsMatchIn(propertyName) }
+internal class AdditionalProperties(val schema: JsonSchema) : Applicator {
 
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, context: ValidationContext) {
         val node = ksonValue.asObjectInstance() ?: return
-        val additionalProperties = node.propertyMap.filter { isAdditional(it.key) }.values
+        val named = context.adjacent<Properties>()?.names.orEmpty()
+        val patternProperties = context.adjacent<PatternProperties>()
+        val additionalProperties = node.propertyMap
+            .filterKeys { it !in named && patternProperties?.matches(it) != true }.values
         if (schema is JsonBooleanSchema) {
             if (schema.valid) return
-            val allowedPropertiesString = namedProperties.joinToString(", ")
-            val allowedPatternsString = patterns.joinToString(" or ") { "'${it.pattern}'" }
+            val allowedPropertiesString = named.joinToString(", ")
+            val allowedPatternsString = patternProperties?.patterns.orEmpty().joinToString(" or ") { "'${it.pattern}'" }
             additionalProperties.forEach { property ->
                 messageSink.error(
                     property.propName.location, MessageType.SCHEMA_ADDITIONAL_PROPERTIES_NOT_ALLOWED.create(
-                        property.propName.value, title ?: "", allowedPropertiesString, allowedPatternsString
+                        property.propName.value, context.adjacent<Title>()?.value ?: "", allowedPropertiesString, allowedPatternsString
                     )
                 )
             }

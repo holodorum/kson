@@ -11,6 +11,9 @@ import org.kson.schema.Subschema
  * pattern's schema.
  */
 internal class PatternProperties(val byPattern: List<Pair<Regex, Subschema>>) : Applicator {
+    val patterns: List<Regex> = byPattern.map { it.first }
+
+    fun matches(propertyName: String): Boolean = patterns.any { it.containsMatchIn(propertyName) }
 
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, context: ValidationContext) {
         val node = ksonValue.asObjectInstance() ?: return

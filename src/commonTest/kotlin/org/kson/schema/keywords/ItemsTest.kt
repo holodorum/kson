@@ -3,6 +3,7 @@ package org.kson.schema.keywords
 import org.kson.KsonCore
 import org.kson.parser.LoggedMessage
 import org.kson.schema.JsonSchemaTest
+import org.kson.parser.messages.MessageType.SCHEMA_OBJECT_OR_BOOLEAN
 import org.kson.parser.messages.MessageType.SCHEMA_REF_RESOLUTION_FAILED
 import org.kson.parser.messages.MessageType.SCHEMA_VALUE_TYPE_MISMATCH
 import org.kson.value.KsonList
@@ -110,7 +111,13 @@ class ItemsTest : JsonSchemaTest {
     }
 
     @Test
-    fun testAdditionalItemsWithoutItemsIsNotRead() {
-        assertKsonEnforcesSchema("[1, 2]", "{ additionalItems: 42 }", true)
+    fun testAdditionalItemsWithoutItemsAppliesToNothing() {
+        assertKsonEnforcesSchema("[1, 2]", "{ additionalItems: false }", true)
+    }
+
+    @Test
+    fun testAdditionalItemsWithoutItemsReportsItsErrors() {
+        val messages = KsonCore.parseSchema("{ additionalItems: 42 }").messages
+        assertEquals(listOf(SCHEMA_OBJECT_OR_BOOLEAN), messages.map { it.message.type })
     }
 }

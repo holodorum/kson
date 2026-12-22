@@ -1,10 +1,12 @@
 package org.kson.schema
 
 import org.kson.parser.LoggedMessage
+import org.kson.parser.messages.MessageType.SCHEMA_STRING_REQUIRED
 import org.kson.schema.keywords.Keyword
 import org.kson.schema.keywords.Ref
 import org.kson.schema.readers.KeywordReader
-import org.kson.schema.readers.SchemaReading
+import org.kson.schema.readers.KeywordReading
+import org.kson.schema.readers.path
 import org.kson.uri.UriReference
 import org.kson.value.KsonBoolean
 import org.kson.value.KsonObject
@@ -20,7 +22,8 @@ internal abstract class Draft {
     /** The meta-schemas a schema can reference without supplying them */
     abstract val metaSchemas: List<SchemaDocument>
 
-    protected abstract val readers: List<KeywordReader>
+    /** The reader of each keyword in this draft, by the keyword's name.  Keywords are read in this order. */
+    protected abstract val keywords: Map<String, KeywordReader>
 
     /** Returns the properties of a schema object that apply in this draft */
     protected open fun propertiesThatApply(properties: Map<String, KsonValue>): Map<String, KsonValue> = properties
@@ -35,7 +38,9 @@ internal abstract class Draft {
             override val ref: KsonString? = properties[$$"$ref"] as? KsonString
 
             override val subschemaPaths: List<List<ReferenceToken>>
-                get() = readers.flatMap { it.subschemaPaths(properties) }
+                get() = keywords.flatMap { (name, reader) ->
+                    properties[name]?.let(reader::subschemaPaths).orEmpty().map { path(name) + it }
+                }
         }
     }
 
@@ -55,14 +60,21 @@ internal abstract class Draft {
     }
 
     private fun readKeywords(properties: Map<String, KsonValue>, lookup: SchemaLookup, ref: Ref?): JsonObjectSchema {
-        val keywords = mutableListOf<Keyword>()
+        val found = mutableListOf<Keyword>()
         val errors = mutableListOf<LoggedMessage>()
-        for (reader in readers) {
-            val reading = SchemaReading(properties, lookup, reader.subschemaPaths(properties).toSet(), ref)
-            keywords += reader.read(reading)
+        // these two place the schema among others, so they are resolved before its keywords are read
+        for (name in listOf($$"$ref", $$"$id")) {
+            val value = properties[name] ?: continue
+            if (value !is KsonString) errors += LoggedMessage(value.location, SCHEMA_STRING_REQUIRED.create(name))
+        }
+        if (ref != null) found += ref
+        for ((name, reader) in keywords) {
+            val value = properties[name] ?: continue
+            val reading = KeywordReading(name, value, lookup, reader.subschemaPaths(value).toSet())
+            reader.read(value, reading)?.let { found += it }
             errors += reading.errors
         }
-        return JsonObjectSchema(errors, keywords)
+        return JsonObjectSchema(errors, found)
     }
 }
 

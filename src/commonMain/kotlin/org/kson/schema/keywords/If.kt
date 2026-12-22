@@ -9,37 +9,32 @@ import org.kson.validation.SourceContext
 import org.kson.validation.ValidationMode
 
 /**
- * The `if` keyword with the `then` and `else` beside it, which have no effect without it: [then] applies to an
- * instance that is valid against [condition], and [else] to one that is not.  [condition] itself constrains nothing.
+ * The `if` keyword: whether an instance is valid against [condition] decides which of the adjacent [Then] and [Else]
+ * applies to it.  [condition] itself constrains nothing.
  */
-class If internal constructor(val condition: JsonSchema, val then: JsonSchema?, val `else`: JsonSchema?) : Applicator {
+class If internal constructor(val condition: JsonSchema) : Applicator {
 
-    override fun validate(ksonValue: KsonValue, messageSink: MessageSink, context: ValidationContext) {
-        branchToApply(ksonValue, context.sourceContext)?.validate(ksonValue, messageSink, context.sourceContext)
+    /** The validation outcome of [condition] */
+    internal enum class Outcome {
+        VALID,
+        INVALID,
+
+        /**
+         * Valid so far, but not under full validation: `{required: [kind]}` accepts a value without `kind` only while
+         * validation is partial.  This is KSON's addition, since JSON Schema has no partial validation.
+         */
+        INCOMPLETE
     }
 
-    private fun branchToApply(ksonValue: KsonValue, sourceContext: SourceContext): JsonSchema? =
-        when (sourceContext.mode) {
-            ValidationMode.FULL -> fullValidationBranch(ksonValue, sourceContext)
-            ValidationMode.PARTIAL -> partialValidationBranch(ksonValue, sourceContext)
-        }
+    override fun validate(ksonValue: KsonValue, messageSink: MessageSink, context: ValidationContext) = Unit
 
-    /** The `then` if [ksonValue] satisfies the `if`, otherwise the `else`. */
-    private fun fullValidationBranch(ksonValue: KsonValue, sourceContext: SourceContext): JsonSchema? =
-        if (ifHolds(ksonValue, sourceContext)) then else `else`
-
-    /**
-     * As [fullValidationBranch], except where the `if` holds only because partial validation skips constraints
-     * such as `required` (`if: {required: [kind]}` holds for a value without `kind`).  Such a value gets the
-     * `else`, as under full validation, provided the `else` accepts it or is missing.
-     */
-    private fun partialValidationBranch(ksonValue: KsonValue, sourceContext: SourceContext): JsonSchema? = when {
-        !ifHolds(ksonValue, sourceContext) -> `else`
-        ifHolds(ksonValue, sourceContext.copy(mode = ValidationMode.FULL)) -> then
-        `else`?.isValid(ksonValue, MessageSink(), sourceContext) != false -> `else`
-        else -> then
+    internal fun outcome(ksonValue: KsonValue, sourceContext: SourceContext): Outcome = when {
+        !accepts(ksonValue, sourceContext) -> Outcome.INVALID
+        sourceContext.mode == ValidationMode.FULL -> Outcome.VALID
+        accepts(ksonValue, sourceContext.copy(mode = ValidationMode.FULL)) -> Outcome.VALID
+        else -> Outcome.INCOMPLETE
     }
 
-    private fun ifHolds(ksonValue: KsonValue, sourceContext: SourceContext): Boolean =
+    private fun accepts(ksonValue: KsonValue, sourceContext: SourceContext): Boolean =
         condition.isValid(ksonValue, MessageSink(), sourceContext)
 }

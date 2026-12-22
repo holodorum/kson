@@ -11,6 +11,7 @@ import org.kson.schema.ValidationContext
 
 /** The `properties` keyword: [byName] holds the schema for the value of each property it names */
 internal class Properties(val byName: Map<KsonString, Subschema>) : Applicator {
+    val names: Set<String> = byName.keys.mapTo(mutableSetOf()) { it.value }
 
     override fun validate(ksonValue: KsonValue, messageSink: MessageSink, context: ValidationContext) {
         val node = ksonValue.asObjectInstance() ?: return

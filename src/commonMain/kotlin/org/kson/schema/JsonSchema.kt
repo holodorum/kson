@@ -149,14 +149,16 @@ internal class JsonObjectSchema(
     validate(ksonValue, messageSink, ValidationContext(sourceContext, propertyName = null))
 
   /** Validates [ksonValue], which is a property's value when [context] names the property */
-  internal fun validate(ksonValue: KsonValue, messageSink: MessageSink, context: ValidationContext) =
+  internal fun validate(ksonValue: KsonValue, messageSink: MessageSink, context: ValidationContext) {
+    val keywordContext = context.within(this)
     keywords.forEach {
       when (it) {
-        is Assertion -> it.validate(ksonValue, messageSink, context)
-        is Applicator -> it.validate(ksonValue, messageSink, context)
+        is Assertion -> it.validate(ksonValue, messageSink, keywordContext)
+        is Applicator -> it.validate(ksonValue, messageSink, keywordContext)
         is Annotation, is ReservedLocation -> Unit
       }
     }
+  }
 }
 
 /**
