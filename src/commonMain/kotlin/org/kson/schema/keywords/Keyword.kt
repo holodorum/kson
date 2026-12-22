@@ -6,4 +6,7 @@ sealed interface Keyword
 
 /** The interfaces that group keyword classes */
 internal val keywordCategories =
-    setOf(Keyword::class, Assertion::class, Applicator::class, Annotation::class, ReservedLocation::class)
+    setOf(
+        Keyword::class, Identifier::class, Assertion::class, Applicator::class, Annotation::class,
+        ReservedLocation::class
+    )

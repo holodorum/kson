@@ -9,6 +9,8 @@ import org.kson.value.KsonValue
 
 internal object Draft7 : Draft() {
     override val keywords: Map<String, ValueReader<Keyword>> = mapOf(
+        $$"$ref" to reference.into(::Ref),
+        $$"$id" to string.into(::Id),
         "title" to string.into(::Title),
         "description" to stringOrEmbedBlock.into(::Description),
         $$"$comment" to stringOrEmbedBlock.into(::Comment),

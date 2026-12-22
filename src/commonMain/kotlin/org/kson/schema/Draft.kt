@@ -5,7 +5,6 @@ import org.kson.schema.keywords.Keyword
 import org.kson.schema.keywords.Ref
 import org.kson.schema.readers.LocatedValue
 import org.kson.schema.readers.ValueReader
-import org.kson.schema.readers.string
 import org.kson.uri.UriReference
 import org.kson.value.KsonBoolean
 import org.kson.value.KsonObject
@@ -39,7 +38,10 @@ internal abstract class Draft {
             /** The paths that reading the keywords asks for a subschema at */
             override val subschemaPaths: List<List<ReferenceToken>>
                 get() = buildList {
-                    readKeywords(properties, MessageSink()) { path -> JsonBooleanSchema(true).also { add(path) } }
+                    readKeywords(properties, MessageSink(), object : SchemaLookup {
+                        override fun subschema(path: List<ReferenceToken>) = JsonBooleanSchema(true).also { add(path) }
+                        override fun schemaNamedBy(ref: String) = SchemaResolution.Failed(RefResolution.NotFound)
+                    })
                 }
         }
     }
@@ -52,29 +54,19 @@ internal abstract class Draft {
     }
 
     private fun readObject(properties: Map<String, KsonValue>, lookup: SchemaLookup): Subschema {
-        val reference = properties[$$"$ref"] as? KsonString ?: return readSchema(properties, lookup, ref = null)
-        return when (val resolution = lookup.schemaNamedBy(reference.value)) {
-            is SchemaResolution.Found -> readSchema(properties, lookup, Ref(reference, resolution.target))
-            is SchemaResolution.Failed -> NotASchema.DanglingRef(reference, resolution.failure)
-        }
-    }
-
-    private fun readSchema(properties: Map<String, KsonValue>, lookup: SchemaLookup, ref: Ref?): JsonObjectSchema {
         val messageSink = MessageSink()
-        // these two place the schema among others, so they are resolved before its keywords are read
-        for (name in listOf($$"$ref", $$"$id")) {
-            properties[name]?.let { string(LocatedValue(it, listOf(ReferenceToken(name)), messageSink, lookup::subschema)) }
-        }
-        val keywords = listOfNotNull(ref) + readKeywords(properties, messageSink, lookup::subschema)
-        return JsonObjectSchema(messageSink.loggedMessages(), keywords)
+        val keywords = readKeywords(properties, messageSink, lookup)
+        // nothing says what a schema means if its `$ref` names nothing, so it is not a schema
+        return keywords.firstNotNullOfOrNull { (it as? Ref)?.danglingRef }
+            ?: JsonObjectSchema(messageSink.loggedMessages(), keywords)
     }
 
     private fun readKeywords(
         properties: Map<String, KsonValue>,
         messageSink: MessageSink,
-        schemaAt: (path: List<ReferenceToken>) -> Subschema
+        lookup: SchemaLookup
     ): List<Keyword> = keywords.mapNotNull { (name, read) ->
-        properties[name]?.let { read(LocatedValue(it, listOf(ReferenceToken(name)), messageSink, schemaAt)) }
+        properties[name]?.let { read(LocatedValue(it, listOf(ReferenceToken(name)), messageSink, lookup)) }
     }
 }
 

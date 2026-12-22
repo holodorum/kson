@@ -155,7 +155,7 @@ internal class JsonObjectSchema(
       when (it) {
         is Assertion -> it.validate(ksonValue, messageSink, keywordContext)
         is Applicator -> it.validate(ksonValue, messageSink, keywordContext)
-        is Annotation, is ReservedLocation -> Unit
+        is Identifier, is Annotation, is ReservedLocation -> Unit
       }
     }
   }

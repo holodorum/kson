@@ -9,16 +9,23 @@ import org.kson.uri.UriReference
 import org.kson.value.navigation.json_pointer.FragmentPointer
 import org.kson.value.navigation.json_pointer.fragmentPointer
 
-/**
- * The `$ref` keyword
- *
- * @param reference the `$ref`'s value
- * @param target the subschema [reference] names
- */
-class Ref internal constructor(
-    private val reference: KsonString,
-    private val target: Lazy<Subschema>
-) : Applicator {
+/** The value of a `$ref`, and what its URI resolves to */
+internal class Reference(val value: KsonString, val resolution: SchemaResolution)
+
+/** The `$ref` keyword */
+class Ref internal constructor(ref: Reference) : Applicator {
+    private val reference: KsonString = ref.value
+
+    /** The error to give in place of the schema this `$ref` is in, or null if this `$ref` names a schema */
+    internal val danglingRef: NotASchema.DanglingRef? =
+        (ref.resolution as? SchemaResolution.Failed)?.let { NotASchema.DanglingRef(reference, it.failure) }
+
+    /** What [reference] names, or [danglingRef] */
+    private val target: Lazy<Subschema> = when (val resolution = ref.resolution) {
+        is SchemaResolution.Found -> resolution.target
+        is SchemaResolution.Failed -> lazy { checkNotNull(danglingRef) }
+    }
+
     private val chainEnd: RefChainEnd by lazy { followRefs(target.value) }
 
     /** The schema at the end of the chain of `$ref`s this one starts, or null when the chain reaches none */

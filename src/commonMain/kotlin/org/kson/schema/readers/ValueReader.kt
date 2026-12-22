@@ -4,6 +4,7 @@ import org.kson.parser.messages.MessageType.*
 import org.kson.schema.JsonSchema
 import org.kson.schema.Subschema
 import org.kson.schema.asSchemaInteger
+import org.kson.schema.keywords.Reference
 import org.kson.value.*
 
 /**
@@ -70,6 +71,12 @@ internal val schema: ValueReader<JsonSchema> = { located -> located.schemaOrErro
  * property whose schema is broken, and `prefixItems` still counts an item whose schema is.
  */
 internal val schemaOrError: ValueReader<Subschema> = { located -> located.schemaOrError() }
+
+/** Reads a string as a reference to a schema, whether or not it names one */
+internal val reference: ValueReader<Reference> = { located ->
+    (located.value as? KsonString)?.let { Reference(it, located.schemaNamedBy(it.value)) }
+        ?: located.report { keyword -> SCHEMA_STRING_REQUIRED.create(keyword) }
+}
 
 /** Reads a list, leaving out the elements [element] cannot read.  Reports any other value with [error]. */
 internal fun <T : Any> list(
