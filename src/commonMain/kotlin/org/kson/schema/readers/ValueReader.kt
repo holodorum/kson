@@ -9,7 +9,8 @@ import org.kson.value.*
 /**
  * Reads a value in a schema as a [T], or reports what is wrong with it and gives null.
  *
- * Readers combine: `list(schema)` reads a list of schemas, and `list(schema).into(::AllOf)` makes a keyword of it.
+ * Some readers are ready to use, such as [string] and [schema].  Others are built from readers: `list(schema)` reads a
+ * list of schemas, and `list(schema).into(::AllOf)` makes a keyword of it.
  */
 internal typealias ValueReader<T> = (LocatedValue) -> T?
 
@@ -37,10 +38,10 @@ internal val integer: ValueReader<Long> = { located ->
     }
 }
 
-internal val string: ValueReader<String> = string { keyword -> SCHEMA_STRING_REQUIRED.create(keyword) }
+internal val string: ValueReader<String> = stringWithError { keyword -> SCHEMA_STRING_REQUIRED.create(keyword) }
 
 /** Reads a string.  Reports any other value with [error]. */
-internal fun string(error: ErrorMessage): ValueReader<String> = { located ->
+internal fun stringWithError(error: ErrorMessage): ValueReader<String> = { located ->
     (located.value as? KsonString)?.value ?: located.report(error)
 }
 
