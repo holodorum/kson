@@ -923,10 +923,14 @@ class SchemaReadingTest : JsonSchemaTest {
     }
 
     @Test
-    fun testAdditionalItemsIsNotReadBesideAnItemsThatIsNotASchema() {
+    fun testAdditionalItemsErrorsBesideAnItemsThatIsNotASchema() {
         for ((notASchema, errorType) in notSchemas) {
             val source = "items: $notASchema\nadditionalItems: { type: 5 }"
-            assertEquals(listOf(errorType), KsonCore.parseSchema(source).messages.map { it.message.type }, source)
+            assertEquals(
+                listOf(errorType, MessageType.SCHEMA_TYPE_TYPE_ERROR),
+                KsonCore.parseSchema(source).messages.map { it.message.type },
+                source
+            )
         }
     }
 
@@ -1051,8 +1055,8 @@ class SchemaReadingTest : JsonSchemaTest {
 
         assertEquals(
             listOf(
-                "Title", "Minimum", "PrefixItems", "Items", "AdditionalProperties", "DependentSchemas",
-                "DependentRequired", "PropertyNames"
+                "Title", "Minimum", "PrefixItems", "AdditionalItems", "AdditionalProperties", "Dependencies",
+                "PropertyNames"
             ),
             root.keywords.map { it::class.simpleName }
         )

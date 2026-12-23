@@ -119,12 +119,12 @@ internal class JsonObjectSchema(
   /** The properties required or declared across every [compositionSources] schema. */
   internal fun knownProperties(): Set<String> =
     compositionSources().flatMapTo(mutableSetOf()) { source ->
-      source.ownRequiredProperties() + source.ownPropertySchemas().keys.map { it.value }
+      source.ownRequiredProperties() + source.ownPropertySchemas().keys
     }
 
   private fun ownPinnedProperties(present: Set<String>): Map<String, Set<KsonValue>> =
-    ownPropertySchemas().filterKeys { it.value in present }.mapNotNull { (name, propertySchema) ->
-      (propertySchema as? JsonObjectSchema)?.pinnedValues()?.let { name.value to it }
+    ownPropertySchemas().filterKeys { it in present }.mapNotNull { (name, propertySchema) ->
+      (propertySchema as? JsonObjectSchema)?.pinnedValues()?.let { name to it }
     }.toMap()
 
   /** The values allowed by all of this schema's keywords that pin, or `null` if none of them pins */
@@ -141,22 +141,24 @@ internal class JsonObjectSchema(
   }
 
   private fun ownRequiredProperties(): Set<String> =
-    keyword<Required>()?.required?.mapTo(mutableSetOf()) { it.value } ?: emptySet()
+    keyword<Required>()?.required.orEmpty().toSet()
 
-  private fun ownPropertySchemas(): Map<KsonString, Subschema> = keyword<Properties>()?.byName ?: emptyMap()
+  private fun ownPropertySchemas(): Map<String, Subschema> = keyword<Properties>()?.byName ?: emptyMap()
 
   override fun validate(ksonValue: KsonValue, messageSink: MessageSink, sourceContext: SourceContext) =
     validate(ksonValue, messageSink, ValidationContext(sourceContext, propertyName = null))
 
   /** Validates [ksonValue], which is a property's value when [context] names the property */
-  internal fun validate(ksonValue: KsonValue, messageSink: MessageSink, context: ValidationContext) =
+  internal fun validate(ksonValue: KsonValue, messageSink: MessageSink, context: ValidationContext) {
+    val keywordContext = context.within(this)
     keywords.forEach {
       when (it) {
-        is Assertion -> it.validate(ksonValue, messageSink, context)
-        is Applicator -> it.validate(ksonValue, messageSink, context)
-        is Annotation, is ReservedLocation -> Unit
+        is Assertion -> it.validate(ksonValue, messageSink, keywordContext)
+        is Applicator -> it.validate(ksonValue, messageSink, keywordContext)
+        is Identifier, is Annotation, is ReservedLocation -> Unit
       }
     }
+  }
 }
 
 /**

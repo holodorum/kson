@@ -160,7 +160,7 @@ interface JsonSchemaTest {
 
 /** The subschema of the property [name] among the `properties` of this schema */
 internal fun JsonObjectSchema.propertySchema(name: String): Subschema =
-    assertNotNull(keyword<Properties>()).byName.entries.single { (propertyName, _) -> propertyName.value == name }.value
+    assertNotNull(keyword<Properties>()).byName.getValue(name)
 
 /** Asserts that no object in this index's root document, read as a schema, has two keywords of one class */
 internal fun SchemaDocumentIndex.assertNoRepeatedKeywordClasses() {

@@ -4,6 +4,7 @@ import org.kson.schema.keywords.Annotation
 import org.kson.schema.keywords.Applicator
 import org.kson.schema.keywords.Assertion
 import org.kson.schema.keywords.Description
+import org.kson.schema.keywords.Identifier
 import org.kson.schema.keywords.Keyword
 import org.kson.schema.keywords.MinLength
 import org.kson.schema.keywords.ReservedLocation
@@ -30,6 +31,7 @@ class JsonObjectSchemaTest {
     @Test
     fun aSchemaRefusesToLookUpACategoryOfKeywords() {
         assertFailsWith<IllegalArgumentException> { schema.keyword<Keyword>() }
+        assertFailsWith<IllegalArgumentException> { schema.keyword<Identifier>() }
         assertFailsWith<IllegalArgumentException> { schema.keyword<Assertion>() }
         assertFailsWith<IllegalArgumentException> { schema.keyword<Applicator>() }
         assertFailsWith<IllegalArgumentException> { schema.keyword<Annotation>() }

@@ -405,7 +405,7 @@ internal interface SchemaLookup {
     fun schemaNamedBy(ref: String): SchemaResolution
 }
 
-/** The subschema a `$ref` names, or why it names none */
+/** The schema a `$ref` names, or why it names none */
 internal sealed interface SchemaResolution {
     /**
      * The `$ref` names [target].  [target] is read only when first asked for, because the `$ref` may name a schema
@@ -416,6 +416,9 @@ internal sealed interface SchemaResolution {
     /** The `$ref` names no schema, for the reason [failure] gives */
     class Failed(val failure: RefResolution.Failure) : SchemaResolution
 }
+
+/** The value [ref] of a `$ref`, and the [target] it names, which is read as [SchemaResolution.Found] describes */
+internal class Reference(val ref: KsonString, val target: Lazy<Subschema>)
 
 /** A `$ref` that couldn't be followed to a schema, and why */
 sealed interface UnresolvedRef {
